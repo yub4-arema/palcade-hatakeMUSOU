@@ -6,8 +6,10 @@
 //   jingle bus ─────────────────┘                        └→ AnalyserNode（levelDb 用）
 // 主音量は作らない（Palcade がかける）。BGM は効果音の約 0.45 倍。
 //
-// BGM は 16 分音符のステップシーケンサ。setInterval で先読み（AHEAD 秒）しながら、
+// BGM の曲データと楽器の合成は music.js。ここは 16 分音符のステップシーケンサ。setInterval で先読み（AHEAD 秒）しながら、
 // AudioContext.currentTime で正確な時刻に音を積む。止まった音のノードは onended で切断する。
+
+import { createMusicEngine } from './music.js';
 
 // ---------------------------------------------------------------------------
 // 調整用の数値
@@ -52,74 +54,6 @@ const PRIORITY = {
 const FREQ = new Float32Array(128);
 for (let i = 0; i < 128; i++) FREQ[i] = 440 * Math.pow(2, (i - 69) / 12);
 
-const PC = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
-function parseNote(s) {
-  // 'g5' 'f#5' 'bb4' → MIDI 番号
-  const pc = PC[s[0]];
-  let i = 1;
-  let acc = 0;
-  if (s[i] === '#') { acc = 1; i++; } else if (s[i] === 'b') { acc = -1; i++; }
-  return 12 * (parseInt(s.slice(i), 10) + 1) + pc + acc;
-}
-
-// 'Am' → { pc: 9, minor: true }
-function parseChord(s) {
-  return { pc: PC[s[0].toLowerCase()], minor: s.length > 1 && s[1] === 'm' };
-}
-
-// ---------------------------------------------------------------------------
-// 曲のデータ
-//  メロディは 1 小節 = 8 個の 8 分音符。'.' 休符、'-' 前の音を伸ばす
-//  chords は 1 小節に 1 つ
-// ---------------------------------------------------------------------------
-// プレイ：ト長調 124 BPM、16 小節（G D Em C / G D C D / Em C G D / Am C D D）
-const PLAY = {
-  bpm: 124,
-  chords: 'G D Em C G D C D Em C G D Am C D D',
-  melody: [
-    'g5 - b5 - d6 - b5 g5', 'f#5 - a5 - d6 - a5 f#5', 'e5 g5 b5 - a5 g5 e5 -', 'e5 g5 c6 - b5 a5 g5 -',
-    'g5 - b5 - d6 - e6 d6', 'c6 - a5 - f#5 - a5 c6', 'b5 - g5 - e5 - g5 -', 'a5 - f#5 a5 d6 - c6 b5',
-    'b5 - . b5 e6 - d6 b5', 'c6 - g5 - e6 - d6 c6', 'b5 - d6 - g6 - d6 b5', 'a5 - . a5 d6 - c6 a5',
-    'a5 - c6 - e6 - c6 a5', 'g5 - c6 - e6 - d6 c6', 'd6 - c6 - a5 - f#5 a5', 'a5 - f#5 - a5 - d6 .',
-  ],
-};
-// タイトル：ハ長調 112 BPM、16 小節（C Am F G / C Em F G / Am F C G / F Em Dm G）
-const TITLE = {
-  bpm: 112,
-  chords: 'C Am F G C Em F G Am F C G F Em Dm G',
-  melody: [
-    'e5 - g5 - c6 - - .', 'a5 - - - c6 - b5 a5', 'f5 - a5 - c6 - a5 -', 'b5 - - - a5 - g5 -',
-    'e6 - - - d6 - c6 -', 'b5 - - - g5 - e5 g5', 'a5 - c6 - a5 - f5 -', 'g5 - a5 - b5 - d6 -',
-    'e5 - a5 - c6 - e6 -', 'c6 - a5 - f5 - a5 c6', 'e6 - - - c6 - g5 -', 'd6 - b5 - g5 - . .',
-    'a5 - - - c6 - a5 -', 'g5 - b5 - e6 - d6 b5', 'd6 - c6 - a5 - f5 a5', 'b5 - a5 - g5 - . .',
-  ],
-};
-
-// 曲ごとの設定。th_* は「この intensity 以上で鳴る」しきい値（2 = 鳴らない）
-//   プレイ BGM は main が intensity = 経過秒/900 で上げるので、前半に層が出そろうように低めにしてある
-const PLAY_CFG = {
-  leadType: 'pulse25', leadVol: 0.2, leadAtt: 0.004, leadSus: 0.7, leadDec: 0.1,
-  bassType: 'triangle', bassVol: 0.2,
-  // 低音：偶数ステップごとの半音オフセット（-99 = 休み）
-  bassPat: [0, -99, 12, -99, 7, -99, 12, -99, 0, -99, 12, -99, 7, -99, 12, -99],
-  bassLen: 1.6,
-  compSteps: [4, 12], compVol: 0.045, compType: 'pulse125', // 2・4 拍の和音「ちゃっ」
-  arpPat: [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 1, 3, 2], arpEvery: 1, arpVol: 0.04, arpType: 'pulse125',
-  th_hat: 0, th_comp: 0.05, th_bass: 0.1, th_kick: 0.2, th_snare: 0.3, th_arp: 0.42, th_hat16: 0.6, th_double: 0.8,
-  kickVol: 0.35, snareVol: 0.16, hatVol: 0.05,
-};
-const TITLE_CFG = {
-  leadType: 'triangle', leadVol: 0.2, leadAtt: 0.012, leadSus: 0.85, leadDec: 0.2,
-  bassType: 'triangle', bassVol: 0.26,
-  bassPat: [0, -99, -99, -99, -99, -99, -99, -99, 7, -99, -99, -99, -99, -99, -99, -99],
-  bassLen: 6,
-  pad: true, padVol: 0.035,
-  arpPat: [0, 2, 1, 2, 0, 2, 1, 3, 0, 2, 1, 2, 0, 3, 1, 2], arpEvery: 2, arpVol: 0.035, arpType: 'pulse125',
-  th_hat: 2, th_comp: 2, th_bass: 0, th_kick: 2, th_snare: 2, th_arp: 0, th_hat16: 2, th_double: 2,
-  shaker: true, shakerVol: 0.03,
-  kickVol: 0, snareVol: 0, hatVol: 0,
-};
-
 // ジングル（リザルト）：ト長調 126 BPM。[拍, MIDI, 長さ(拍)]
 const JINGLE_BPM = 126;
 const JINGLE_LEAD = [
@@ -133,52 +67,6 @@ const JINGLE_CHORDS = [
   [0, 43, 7, false, 2], [2, 43, 7, false, 2], [4, 48, 0, false, 2], [6, 50, 2, false, 2],
   [8, 48, 0, false, 2], [10, 50, 2, false, 2], [12, 43, 7, false, 3.8],
 ];
-
-// ---------------------------------------------------------------------------
-// 曲の組み立て（最初に1回だけ）
-// ---------------------------------------------------------------------------
-function buildSong(def, cfg) {
-  const bars = def.melody.length;
-  const steps = bars * 16;
-  const lead = new Uint8Array(steps);
-  const leadLen = new Uint8Array(steps);
-  for (let b = 0; b < bars; b++) {
-    const toks = def.melody[b].split(/\s+/);
-    let last = -1;
-    for (let k = 0; k < 8; k++) {
-      const step = b * 16 + k * 2;
-      const tk = toks[k];
-      if (tk === '-') {
-        if (last >= 0) leadLen[last] += 2;
-      } else if (tk === '.') {
-        last = -1;
-      } else {
-        lead[step] = parseNote(tk);
-        leadLen[step] = 2;
-        last = step;
-      }
-    }
-  }
-  const chords = def.chords.split(/\s+/).map(parseChord);
-  const arp = new Uint8Array(bars * 4);
-  const stab = new Uint8Array(bars * 3);
-  const bass = new Uint8Array(bars);
-  for (let b = 0; b < bars; b++) {
-    const c = chords[b];
-    const third = c.minor ? 3 : 4;
-    const ar = c.pc < 7 ? 72 + c.pc : 60 + c.pc; // アルペジオの根音
-    arp[b * 4] = ar;
-    arp[b * 4 + 1] = ar + third;
-    arp[b * 4 + 2] = ar + 7;
-    arp[b * 4 + 3] = ar + 12;
-    const sr = c.pc < 6 ? 60 + c.pc : 48 + c.pc; // 和音（ちゃっ・パッド）の根音
-    stab[b * 3] = sr;
-    stab[b * 3 + 1] = sr + third;
-    stab[b * 3 + 2] = sr + 7;
-    bass[b] = 36 + c.pc + (c.pc < 4 ? 12 : 0);
-  }
-  return { cfg, steps, bars, sd: 60 / def.bpm / 4, lead, leadLen, arp, stab, bass };
-}
 
 // ---------------------------------------------------------------------------
 // 本体
@@ -214,6 +102,7 @@ export function createAudio(opts = {}) {
   let jingleBus = null;
   let noiseBuf = null;
   let waves = null; // { pulse25, pulse125 }
+  let engine = null; // BGM の合成（music.js）
   let anaBuf = null;
   let tickTimer = 0;
 
@@ -224,7 +113,6 @@ export function createAudio(opts = {}) {
   let wantMusic = null; // 欲しい BGM 名（ctx ができる前の指定も覚える）
   let cur = null; // 今鳴らしている曲 { name, song, bus, step, next }
   const retired = []; // フェードアウト中の曲バス { bus, at }
-  const songs = {};
   let seed = 0x9e3779b9;
 
   // 効果音の管理
@@ -591,69 +479,7 @@ export function createAudio(opts = {}) {
 
   // ---- BGM ----
   function getSong(name) {
-    let s = songs[name];
-    if (!s) {
-      s = songs[name] = name === 'title' ? buildSong(TITLE, TITLE_CFG) : buildSong(PLAY, PLAY_CFG);
-    }
-    return s;
-  }
-
-  function playStep(S, step, t, inten, dest) {
-    const c = S.cfg;
-    const bar = step >> 4;
-    const s = step & 15;
-    const sd = S.sd;
-
-    // リード
-    const m = S.lead[step];
-    if (m) {
-      const dur = Math.max(0.05, S.leadLen[step] * sd * 0.92);
-      note(dest, t, c.leadType, FREQ[m], dur, c.leadVol, c.leadAtt, c.leadSus, c.leadDec);
-      if (inten >= c.th_double) note(dest, t, 'triangle', FREQ[m - 12], dur, c.leadVol * 1.3, 0.006, 0.8, 0.1);
-    }
-
-    // 低音
-    if (inten >= c.th_bass) {
-      const off = c.bassPat[s];
-      if (off !== -99) {
-        let bm = S.bass[bar] + off;
-        if (bm > 62) bm -= 12;
-        note(dest, t, c.bassType, FREQ[bm], sd * c.bassLen, c.bassVol, 0.004, 0.75, 0.08);
-      }
-    }
-
-    // 2・4 拍の和音
-    if (c.compSteps && inten >= c.th_comp && (s === c.compSteps[0] || s === c.compSteps[1])) {
-      for (let k = 0; k < 3; k++) {
-        note(dest, t, c.compType, FREQ[S.stab[bar * 3 + k]], sd * 1.7, c.compVol, 0.003, 0.5, 0.05);
-      }
-    }
-    // パッド（タイトル）
-    if (c.pad && s === 0) {
-      for (let k = 0; k < 3; k++) {
-        note(dest, t, 'triangle', FREQ[S.stab[bar * 3 + k]], sd * 15.5, c.padVol, 0.25, 1, 0);
-      }
-    }
-
-    // アルペジオ
-    if (inten >= c.th_arp && s % c.arpEvery === 0) {
-      note(dest, t, c.arpType, FREQ[S.arp[bar * 4 + c.arpPat[s]]], sd * c.arpEvery * 1.15, c.arpVol, 0.003, 0.4, 0.06);
-    }
-
-    // ドラム
-    if (c.kickVol > 0) {
-      if (inten >= c.th_kick && (s === 0 || s === 8 || (s === 10 && (bar & 1) === 1))) kick(dest, t, c.kickVol);
-      if (inten >= c.th_snare) {
-        if (s === 4 || s === 12) snare(dest, t, c.snareVol);
-        else if (bar === 15 && s > 12) snare(dest, t, c.snareVol * (0.5 + 0.12 * (s - 12))); // ループ終わりのフィル
-      }
-      if (inten >= c.th_hat) {
-        if ((s & 1) === 0) hat(dest, t, c.hatVol * ((s & 3) === 2 ? 1.2 : 0.75), s === 14 && inten >= c.th_kick);
-        else if (inten >= c.th_hat16) hat(dest, t, c.hatVol * 0.45, false);
-      }
-    }
-    // シェイカー（タイトル）
-    if (c.shaker && (s === 4 || s === 12)) noise(dest, t, 0.07, c.shakerVol, 'highpass', 6000, 6000, 0.7, 0.01);
+    return engine.getSong(name);
   }
 
   function tick(ahead) {
@@ -661,6 +487,7 @@ export function createAudio(opts = {}) {
     const now = ctx.currentTime;
     for (let i = retired.length - 1; i >= 0; i--) {
       if (now >= retired[i].at) {
+        retired[i].rig.dispose();
         try { retired[i].bus.disconnect(); } catch (e) { /* 済 */ }
         retired[i] = retired[retired.length - 1];
         retired.pop();
@@ -672,7 +499,7 @@ export function createAudio(opts = {}) {
     const horizon = now + (ahead || AHEAD);
     let guard = 0;
     while (cur.next < horizon && guard++ < 64) {
-      playStep(S, cur.step, cur.next, intensity, cur.bus);
+      engine.playStep(S, cur.rig, cur.step, cur.next, intensity);
       cur.next += S.sd;
       if (++cur.step >= S.steps) cur.step = 0;
     }
@@ -689,7 +516,7 @@ export function createAudio(opts = {}) {
     song.bus.gain.cancelScheduledValues(now);
     song.bus.gain.setValueAtTime(song.bus.gain.value, now);
     song.bus.gain.linearRampToValueAtTime(0, now + fade);
-    retired.push({ bus: song.bus, at: now + fade + 0.35 });
+    retired.push({ bus: song.bus, rig: song.rig, at: now + fade + 2.4 }); // 残響が消えるまで待つ
   }
 
   function applyMusic() {
@@ -705,7 +532,8 @@ export function createAudio(opts = {}) {
       bus.gain.setValueAtTime(0, now);
       bus.gain.linearRampToValueAtTime(1, now + 0.9);
       bus.connect(musicBus);
-      cur = { name: wantMusic, song: getSong(wantMusic), bus, step: 0, next: now + 0.06 };
+      const song = getSong(wantMusic);
+      cur = { name: wantMusic, song, bus, rig: engine.makeRig(bus, song.sd), step: 0, next: now + 0.06 };
     }
   }
 
@@ -763,6 +591,7 @@ export function createAudio(opts = {}) {
       const d = noiseBuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1;
       waves = { pulse25: makePulse(0.25), pulse125: makePulse(0.125) };
+      engine = createMusicEngine(ctx, { waves, noiseBuf, rnd });
     } catch (e) {
       if (typeof console !== 'undefined') console.warn('[audio] init failed', e);
       ctx = null;
