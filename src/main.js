@@ -278,17 +278,36 @@ function pickOption(id) {
   blurFocus();
 }
 
-function boardRows(list) {
-  const arr = Array.isArray(list) ? list : [];
-  return arr
-    .map((r, i) => ({ rank: i + 1, name: String(r.name ?? ''), time: Number(r.best) || 0, me: r.userId === palcade.player.id }))
-    .filter((r) => r.name !== '' || r.time > 0);
+// 全員分の記録（多い順）。同点は同じ順位（1,2,2,4…）
+async function loadAllRows() {
+  let lastErr = null;
+  for (const n of C.RANKING_FETCH) {
+    try {
+      const list = await scores.top(n);
+      const arr = Array.isArray(list) ? list : [];
+      let rank = 0;
+      let prev = null;
+      const rows = arr.map((r, i) => {
+        const time = Number(r.best) || 0;
+        if (time !== prev) {
+          rank = i + 1;
+          prev = time;
+        }
+        return { rank, name: String(r.name ?? ''), time, me: r.userId === palcade.player.id };
+      });
+      return { rows, full: arr.length < n }; // full: 全員分を読めた
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
 }
 
 async function showBoard() {
   ui.showBoard({ status: 'loading', rows: [] });
   try {
-    ui.showBoard({ status: 'ok', rows: boardRows(await scores.top(C.RANKING_TOP)) });
+    const { rows } = await loadAllRows();
+    ui.showBoard({ status: 'ok', rows: rows.slice(0, C.RANKING_TOP) });
   } catch (err) {
     console.warn('ranking load failed', err);
     ui.showBoard({ status: 'error', rows: [] });
@@ -298,9 +317,10 @@ async function showBoard() {
 async function submitRank(time) {
   try {
     await scores.submit(time);
-    const rows = boardRows(await scores.top(C.RANKING_TOP));
+    const { rows } = await loadAllRows();
     const mine = rows.find((r) => r.me);
-    ui.setResultRank(mine ? { status: 'ok', rank: mine.rank } : { status: 'out', rank: 0 });
+    // 自分の記録が読んだ範囲に無いとき（読める上限より下）は、その人数より下とだけ言う
+    ui.setResultRank(mine ? { status: 'ok', rank: mine.rank } : { status: 'beyond', rank: rows.length });
   } catch (err) {
     console.warn('ranking submit failed', err);
     ui.setResultRank({ status: 'error', rank: 0 });

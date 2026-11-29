@@ -199,5 +199,6 @@ export const FEEL = {
 
 // ランキングモード：全員同じ乱数の種（敵の湧き方・3択の中身が同じ）
 export const RANKING_SEED = 20261129;
-export const RANKING_TOP = 20;
+export const RANKING_TOP = 100; // ランキング盤に出す人数
+export const RANKING_FETCH = [10000, 1000, 100]; // 順位を正確に出すため、全員分を読みにいく（受け付けられた最初の数）
 export const RANKING_MAX_SEC = 3 * 60 * 60; // これを超える記録は送らない

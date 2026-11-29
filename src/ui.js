@@ -644,7 +644,7 @@ export function createUI({ text, sprites, handlers, root }) {
     if (r) {
       if (r.status === 'loading') s = text.t('rank.sending');
       else if (r.status === 'ok') s = text.t('rank.your_rank', { rank: r.rank });
-      else if (r.status === 'out') s = text.t('rank.out');
+      else if (r.status === 'beyond') s = text.t('rank.beyond', { n: r.rank });
       else if (r.status === 'skipped') s = text.t('rank.skipped');
       else s = text.t('rank.error');
     }
