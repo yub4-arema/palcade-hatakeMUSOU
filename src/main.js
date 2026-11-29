@@ -78,6 +78,7 @@ const handlers = {
     if (state === 'play') placeStructure(game);
   },
   onRemove: () => {
+    updateAim();
     if (state === 'play') removeFacing(game);
   },
   onMute: () => {
@@ -101,6 +102,7 @@ const input = createInput({
       else if (state === 'pause') resume();
     },
     onPlaceDown: () => {
+      updateAim();
       if (state === 'play') placeStructure(game);
     },
     onSelect: handlers.onSelect,
@@ -108,8 +110,28 @@ const input = createInput({
       if (state === 'play') selectBuildIndex(game, i);
     },
     onRemove: handlers.onRemove,
+    onTap: (cx, cy) => {
+      if (state !== 'play') return;
+      // タップした場所はワールドに固定（農家が離れたら範囲の縁に寄せる）
+      aimMode = 'tap';
+      renderer.screenToWorld(cx, cy, game.aim);
+      game.aim.on = true;
+    },
   },
 });
+let aimMode = 'mouse';
+function updateAim() {
+  if (!game) return;
+  if (input.mouse.moved) {
+    input.mouse.moved = false;
+    aimMode = 'mouse';
+  }
+  if (input.mouse.on && aimMode === 'mouse') {
+    // カーソルは画面に固定 → カメラが動いてもカーソルの下のマスを狙う
+    renderer.screenToWorld(input.mouse.x, input.mouse.y, game.aim);
+    game.aim.on = true;
+  }
+}
 
 function blurFocus() {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
@@ -359,6 +381,7 @@ function frame(now) {
 
   if (state === 'play') {
     input.move(mv, ui.touch);
+    updateAim();
     if (!funnel.moved && (mv.x !== 0 || mv.y !== 0)) {
       funnel.moved = true;
       analytics.logOnboardingFunnelStep(3, 'Moved');

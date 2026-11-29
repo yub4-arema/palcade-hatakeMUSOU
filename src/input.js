@@ -68,8 +68,38 @@ export function createInput({ target, handlers }) {
     if (document.hidden) input.clear();
   });
   target.addEventListener('contextmenu', (ev) => {
+    // 右クリックは撤去に使う（メニューは出さない）
     ev.preventDefault();
-    input.clear();
+  });
+
+  // マウス：カーソルの位置（画面の座標）。毎フレーム main がワールドの座標に直す
+  input.mouse = { on: false, moved: false, x: 0, y: 0 };
+  target.addEventListener('pointermove', (ev) => {
+    if (ev.pointerType !== 'mouse') return;
+    input.mouse.on = true;
+    input.mouse.moved = true;
+    input.mouse.x = ev.clientX;
+    input.mouse.y = ev.clientY;
+  });
+  target.addEventListener('pointerdown', (ev) => {
+    if (!input.enabled) return;
+    if (ev.pointerType === 'mouse') {
+      input.mouse.on = true;
+      input.mouse.moved = true;
+      input.mouse.x = ev.clientX;
+      input.mouse.y = ev.clientY;
+      if (ev.button === 0) {
+        ev.preventDefault();
+        handlers.onPlaceDown();
+      } else if (ev.button === 2) {
+        ev.preventDefault();
+        handlers.onRemove();
+      }
+    } else {
+      // タッチ・ペン：タップしたマスを選ぶ（置くのは「置く」ボタン）
+      ev.preventDefault();
+      handlers.onTap(ev.clientX, ev.clientY);
+    }
   });
 
   target.addEventListener(

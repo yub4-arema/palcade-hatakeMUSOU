@@ -962,6 +962,32 @@ export function createRenderer(canvas, sprites) {
 
   // ---- 置く場所の枠とプレビュー ----
   function drawPlaceTarget(pt, now) {
+    if (pt.none) return;
+    // 置ける範囲（農家のまわり）をうっすら
+    const R = C.PLACE_RANGE;
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = '#ffffff';
+    for (let dy = -R; dy <= R; dy++) {
+      for (let dx = -R; dx <= R; dx++) {
+        if (dx * dx + dy * dy > R * R) continue;
+        ctx.fillRect((pt.fx + dx) * TILE + 1, (pt.fy + dy) * TILE + 1, TILE - 2, TILE - 2);
+      }
+    }
+    // 範囲の外周に細い線
+    ctx.globalAlpha = 0.45;
+    const ins = (dx, dy) => dx * dx + dy * dy <= R * R;
+    for (let dy = -R; dy <= R; dy++) {
+      for (let dx = -R; dx <= R; dx++) {
+        if (!ins(dx, dy)) continue;
+        const x0 = (pt.fx + dx) * TILE;
+        const y0 = (pt.fy + dy) * TILE;
+        if (!ins(dx, dy - 1)) ctx.fillRect(x0, y0, TILE, 1);
+        if (!ins(dx, dy + 1)) ctx.fillRect(x0, y0 + TILE - 1, TILE, 1);
+        if (!ins(dx - 1, dy)) ctx.fillRect(x0, y0, 1, TILE);
+        if (!ins(dx + 1, dy)) ctx.fillRect(x0 + TILE - 1, y0, 1, TILE);
+      }
+    }
+    ctx.globalAlpha = 1;
     const x = pt.tx * TILE;
     const y = pt.ty * TILE;
     const pulse = 0.5 + 0.5 * Math.sin(now * 9);
@@ -1254,5 +1280,14 @@ export function createRenderer(canvas, sprites) {
     groundDirty = true;
   }
 
-  return { resize, view, draw, camera, rebake };
+  /** 画面（client）の座標 → ワールドのドット座標 */
+  function screenToWorld(cx, cy, out) {
+    const r = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    out.x = camera.x + ((cx - r.left) * dpr) / view.scale;
+    out.y = camera.y + ((cy - r.top) * dpr) / view.scale;
+    return out;
+  }
+
+  return { resize, view, draw, camera, rebake, screenToWorld };
 }
