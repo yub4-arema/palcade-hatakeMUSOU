@@ -154,6 +154,8 @@ export function createRenderer(canvas, sprites) {
 
   // 遅く光る・ゆっくり薄くなる系で使う一時の色
   let lastFill = '';
+  let curGame = null;
+  const FLAME_COLORS = ['#fff7c2', '#ffd23f', '#ff9d3a', '#e8431f'];
 
   function spr(c, name, frame, x, y, flip, alpha, flash, scale, anchor, rot) {
     O.flip = flip;
@@ -418,6 +420,10 @@ export function createRenderer(canvas, sprites) {
       floaters: [],
       effects: [],
       structures: [],
+      puddles: [],
+      weapons: {},
+      buildingLv: {},
+      arsenal: null,
       placeTarget: null,
       cam: { shake: 0 },
     };
@@ -577,13 +583,33 @@ export function createRenderer(canvas, sprites) {
     return 0;
   }
 
+  // 進化したものは evo_ の絵に替える
+  function structSprite(def, type) {
+    if (def.evoSprite && curGame && (curGame.buildingLv[type] || 0) >= C.EVO_LEVEL && sprites.has(def.evoSprite)) return def.evoSprite;
+    return def.sprite;
+  }
+  function weaponSprite(key) {
+    const lv = curGame && curGame.weapons ? curGame.weapons[key] || 0 : 0;
+    if (lv >= C.EVO_LEVEL && sprites.has('evo_' + key)) return 'evo_' + key;
+    return key;
+  }
+
   function drawStruct(c, s, now) {
     const def = C.BUILDINGS[s.type];
     if (!def) return;
     const flash = s.hitT > 0 || (s.flash && s.type !== 'pumpkin_bomb') ? 1 : 0;
     const frame = structFrame(s, now);
-    if (def.solid) spr(c, def.sprite, frame, s.x, s.y + TILE / 2, false, 1, flash, 1, 'foot', 0);
-    else spr(c, def.sprite, frame, s.x, s.y, false, 1, flash, 1, 'center', 0);
+    const name = structSprite(def, s.type);
+    const cool = s.type === 'pumpkin_bomb' && s.data && s.data.cool > 0;
+    const alpha = cool ? 0.35 : 1;
+    if (def.solid) spr(c, name, frame, s.x, s.y + TILE / 2, false, alpha, flash, 1, 'foot', 0);
+    else spr(c, name, frame, s.x, s.y, false, alpha, flash, 1, 'center', 0);
+    if (s.type === 'windmill') {
+      // 羽根は別の絵を回す（真ん中が回転の中心）
+      const bn = name === 'evo_windmill' ? 'evo_windmill_blades' : 'windmill_blades';
+      const spin = s.data && s.data.spin !== undefined ? s.data.spin : now * 2.4;
+      spr(c, bn, 0, s.x, s.y + TILE / 2 - spriteH(name) + 7, false, 1, flash, 1, 'center', spin);
+    }
   }
 
   function drawEnemy(e, now) {
@@ -613,6 +639,18 @@ export function createRenderer(canvas, sprites) {
     const frame = f.moving ? (f.walkT | 0) & 1 : 0;
     const absorbFlash = f.absorbT > 0 ? Math.min(0.45, f.absorbT * 2.5) : 0;
     spr(ctx, 'player', frame, f.x, f.y, f.flip, blink ? 0.3 : 1, absorbFlash, 1, 'foot', 0);
+    const g = curGame;
+    const A = g && g.arsenal;
+    if (A && g.weapons) {
+      // ひまわり：農家のそばに浮かぶ花と、回る花びら
+      if (g.weapons.sunflower > 0) {
+        spr(ctx, 'sunflower', 0, f.x, f.y - 24 + Math.round(Math.sin(now * 3)), false, 1, 0, 1, 'center', now * 1.2);
+        const pn = weaponSprite('sunflower') === 'evo_sunflower' ? 'petal' : 'petal';
+        for (let i = 0; i < A.sunN; i++) spr(ctx, pn, 0, A.sunX[i], A.sunY[i], false, 1, 0, 1, 'center', A.sunAng * 2 + i);
+      }
+      // 雷雲：農家の上に浮かぶ
+      if (g.weapons.thunder > 0) spr(ctx, 'rain_cloud', A.cloudT > 0 ? 1 : 0, f.x, f.y - 36 + Math.round(Math.sin(now * 2)), false, 1, 0, 1, 'center', 0);
+    }
   }
 
   function hpBar(cx, top, w, ratio) {
@@ -682,7 +720,7 @@ export function createRenderer(canvas, sprites) {
     }
     ctx.globalAlpha = 1;
     if (u < 0.92) {
-      spr(ctx, 'hoe', 0, cx + Math.cos(head) * r * 0.72, cy + Math.sin(head) * r * 0.72, false, life, 0, 1, 'center', head);
+      spr(ctx, weaponSprite('hoe'), 0, cx + Math.cos(head) * r * 0.72, cy + Math.sin(head) * r * 0.72, false, life, 0, 1, 'center', head);
     }
     ctx.globalAlpha = 1;
     lastFill = '';
@@ -833,6 +871,73 @@ export function createRenderer(canvas, sprites) {
     lastFill = '';
   }
 
+  // 扇形の火
+  function fxFlame(fx, u) {
+    const cx = Math.round(fx.x);
+    const cy = Math.round(fx.y);
+    const half = (fx.arc || 0.9) * 0.5;
+    const a = fx.rot || 0;
+    const reach = easeOut(Math.min(1, u * 1.6));
+    const n = Math.round(fx.r * 0.9 * (fx.big ? 1.4 : 1));
+    ctx.globalAlpha = u < 0.6 ? 1 : (1 - u) / 0.4;
+    for (let c = 0; c < FLAME_COLORS.length; c++) {
+      ctx.fillStyle = FLAME_COLORS[c];
+      ctx.beginPath();
+      for (let k = c; k < n; k += FLAME_COLORS.length) {
+        const h = ((k * 2654435761) >>> 0) / 4294967296;
+        const h2 = ((k * 40503 + 17) >>> 0) % 1000 / 1000;
+        const d = fx.r * reach * (0.25 + 0.75 * h) * (1 - c * 0.08);
+        const ang = a + (h2 - 0.5) * 2 * half;
+        const sz = d < fx.r * 0.5 ? 1 : 2;
+        ctx.rect(Math.round(cx + Math.cos(ang) * d), Math.round(cy + Math.sin(ang) * d - u * 3), sz, sz);
+      }
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    lastFill = '';
+  }
+
+  // 雲から落ちる雷（ギザギザの線）
+  function fxLightning(fx, u) {
+    const tx = Math.round(fx.x);
+    const ty = Math.round(fx.y);
+    const sx = Math.round(fx.sx !== undefined ? fx.sx : fx.x);
+    const sy = Math.round(fx.sy !== undefined ? fx.sy : fx.y - 34);
+    const segs = 6;
+    ctx.globalAlpha = u < 0.5 ? 1 : (1 - u) / 0.5;
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.fillStyle = pass === 0 ? '#ffe45e' : '#ffffff';
+      ctx.beginPath();
+      let px = sx;
+      let py = sy;
+      for (let i = 1; i <= segs; i++) {
+        const t = i / segs;
+        const nx = Math.round(sx + (tx - sx) * t + (i < segs ? (((i * 7 + sx) % 7) - 3) : 0));
+        const ny = Math.round(sy + (ty - sy) * t);
+        const steps = Math.max(Math.abs(nx - px), Math.abs(ny - py));
+        for (let k = 0; k <= steps; k++) {
+          const q = steps > 0 ? k / steps : 0;
+          const x = Math.round(px + (nx - px) * q);
+          const y = Math.round(py + (ny - py) * q);
+          if (pass === 0) ctx.rect(x - 1, y, 3, 1);
+          else ctx.rect(x, y, 1, 1);
+        }
+        px = nx;
+        py = ny;
+      }
+      ctx.fill();
+    }
+    if (fx.r > 0 && u < 0.6) {
+      ctx.globalAlpha = 0.5 * (1 - u / 0.6);
+      ctx.fillStyle = '#fff7a0';
+      ctx.beginPath();
+      ringPath(ctx, tx, ty, Math.round(fx.r * (0.5 + u)), Math.max(0, Math.round(fx.r * (0.5 + u)) - 1));
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    lastFill = '';
+  }
+
   function fxAbsorb(fx, u, game) {
     const f = game && game.farmer;
     const cx = Math.round(f ? f.x : fx.x);
@@ -888,6 +993,12 @@ export function createRenderer(canvas, sprites) {
       case 'absorb':
         fxAbsorb(fx, u, game);
         break;
+      case 'flame':
+        fxFlame(fx, u);
+        break;
+      case 'lightning':
+        fxLightning(fx, u);
+        break;
       default:
         break;
     }
@@ -901,19 +1012,29 @@ export function createRenderer(canvas, sprites) {
         spr(ctx, 'seed', 0, p.x, p.y - lift, false, 1, 0, 1, 'center', 0);
         break;
       case 'sickle':
-        spr(ctx, 'sickle', 0, p.x, p.y - lift, false, 1, 0, 1, 'center', p.rot !== undefined ? p.rot : p.t * 18);
+        spr(ctx, weaponSprite('sickle'), 0, p.x, p.y - lift, false, 1, 0, 1, 'center', p.rot !== undefined ? p.rot : p.t * 18);
         break;
       case 'pitchfork': {
         const ang = p.vx !== 0 || p.vy !== 0 ? Math.atan2(p.vy, p.vx) : p.rot || 0;
-        spr(ctx, 'pitchfork', 0, p.x, p.y - lift, false, 1, 0, 1, 'center', ang);
+        spr(ctx, weaponSprite('pitchfork'), 0, p.x, p.y - lift, false, 1, 0, 1, 'center', ang);
         break;
       }
       case 'bomb':
-        spr(ctx, 'fertilizer', 0, p.x, p.y - (p.z || 0), false, 1, 0, 1, 'center', p.rot !== undefined && p.rot !== 0 ? p.rot : p.t * 7);
+        spr(ctx, weaponSprite('fertilizer'), 0, p.x, p.y - (p.z || 0), false, 1, 0, 1, 'center', p.rot !== undefined && p.rot !== 0 ? p.rot : p.t * 7);
+        break;
+      case 'tomato':
+        spr(ctx, 'tomato', 0, p.x, p.y - (p.z || 0), false, 1, 0, 1, 'center', p.t * 6);
+        break;
+      case 'fruit':
+        spr(ctx, 'chili_fruit', 0, p.x, p.y - (p.z || 0), false, 1, 0, 1, 'center', p.t * 6);
+        break;
+      case 'kernel':
+        spr(ctx, 'corn_kernel', 0, p.x, p.y - lift, false, 1, 0, 1, 'center', Math.atan2(p.dy, p.dx));
         break;
       case 'bee': {
         const bob = Math.round(Math.sin(now * 9 + p.x * 0.3) * 1);
-        spr(ctx, 'bee', ((now * 14) | 0) & 1, p.x, p.y - lift - 1 + bob, p.vx < 0, 1, 0, 1, 'center', 0);
+        if (p.fl === 2) spr(ctx, 'queen_bee', ((now * 14) | 0) & 1, p.x, p.y - lift - 1 + bob, p.vx < 0, 1, 0, 1, 'center', 0);
+        else spr(ctx, 'bee', ((now * 14) | 0) & 1, p.x, p.y - lift - 1 + bob, p.vx < 0, 1, 0, 1, 'center', 0);
         break;
       }
       default:
@@ -951,9 +1072,9 @@ export function createRenderer(canvas, sprites) {
     for (let i = 0; i < ps.length; i++) {
       const p = ps[i];
       if (!visible(p.x, p.y)) continue;
-      if (p.kind === 'bomb') shadowPath(ctx, Math.round(p.x), Math.round(p.y), Math.max(2, 4 - (p.z || 0) / 14));
+      if (p.kind === 'bomb' || p.kind === 'tomato' || p.kind === 'fruit') shadowPath(ctx, Math.round(p.x), Math.round(p.y), Math.max(2, 4 - (p.z || 0) / 14));
       else if (p.kind === 'bee') shadowPath(ctx, Math.round(p.x), Math.round(p.y), 2);
-      else if (p.kind === 'sickle' || p.kind === 'pitchfork') shadowPath(ctx, Math.round(p.x), Math.round(p.y), 3);
+      else if (p.kind === 'sickle' || p.kind === 'pitchfork' || p.kind === 'kernel') shadowPath(ctx, Math.round(p.x), Math.round(p.y), 3);
     }
     ctx.fillStyle = SHADOW_COLOR;
     ctx.fill();
@@ -1038,6 +1159,7 @@ export function createRenderer(canvas, sprites) {
       if (!titleGame) buildTitleGame();
       game = titleGame;
     }
+    curGame = game;
     updateCamera(game, now, isTitle);
     if (isTitle) updateTitle(now);
 
@@ -1099,6 +1221,38 @@ export function createRenderer(canvas, sprites) {
         for (let x = Math.floor(startX); x < vw; x += CLOUD_TILE) ctx.drawImage(cloud, x, y);
       }
       ctx.setTransform(1, 0, 0, 1, -dcx, -dcy);
+    }
+
+    // ---- 水たまり・火の床（地面の上） ----
+    const pud = game.puddles;
+    if (pud) {
+      for (let i = 0; i < pud.length; i++) {
+        const q = pud[i];
+        if (!visible(q.x, q.y)) continue;
+        const left = q.dur - q.t;
+        const al = left < 0.6 ? Math.max(0, left / 0.6) : 1;
+        if (q.kind === 0) {
+          const sc = Math.max(0.5, q.r / 12);
+          spr(ctx, 'tomato_puddle', 0, q.x, q.y, false, 0.9 * al, 0, sc, 'center', 0);
+        } else {
+          ctx.globalAlpha = 0.28 * al;
+          ctx.fillStyle = '#ff5a1f';
+          ctx.beginPath();
+          ctx.ellipse(Math.round(q.x), Math.round(q.y), q.r, q.r * 0.7, 0, 0, 6.2832);
+          ctx.fill();
+          ctx.globalAlpha = al;
+          ctx.fillStyle = FLAME_COLORS[((now * 9 + q.x) | 0) & 3];
+          ctx.beginPath();
+          for (let k = 0; k < 5; k++) {
+            const a2 = k * 1.9 + q.x;
+            const d = q.r * 0.7 * (0.3 + ((k * 37 + (now * 6) | 0) % 10) / 14);
+            ctx.rect(Math.round(q.x + Math.cos(a2) * d), Math.round(q.y + Math.sin(a2) * d * 0.7 - ((now * 12 + k) % 3)), 2, 2);
+          }
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          lastFill = '';
+        }
+      }
     }
 
     // ---- 影 ----

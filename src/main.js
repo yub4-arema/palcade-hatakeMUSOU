@@ -2,6 +2,7 @@
 import * as C from './config.js';
 import { MESSAGES } from './i18n.js';
 import { createSprites } from './sprites.js';
+import { stat } from './stats.js';
 import { createRenderer } from './render.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
@@ -15,6 +16,7 @@ import {
   selectBuildIndex,
   levelUpOptions,
   applyOption,
+  createStructure,
   debugAdvance,
   debugXp,
   endGame,
@@ -297,6 +299,10 @@ function processEvents() {
       case 'enclosed':
         ui.banner('banner.field_enclosed', {});
         break;
+      case 'evolve':
+        ui.banner('banner.evolve', { name: text.t(`evo.${e.group}.${e.key}.name`) });
+        ui.flash('evolve');
+        break;
       case 'hurt':
         ui.flash('hurt');
         break;
@@ -369,6 +375,8 @@ if (debugOn) {
     else if (e.key === ']') debugAdvance(game, 300);
     else if (e.key === 'g') debugXp(game, 50);
   });
+  // 確認用（?debug=1 のときだけ）：コンソールから game や levelUpOptions を触れる
+  window.__hatake = { game: () => game, levelUpOptions, applyOption, stat, createStructure, debugAdvance };
 }
 
 function frame(now) {

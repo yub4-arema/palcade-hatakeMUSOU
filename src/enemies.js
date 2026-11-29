@@ -119,6 +119,7 @@ function normalize(v) {
 }
 
 // ---- 生成 ----
+const _burnOpts = { kx: 0, ky: 0, knock: 0, noText: true };
 export function makeEnemy(game, type, x, y, hpScale) {
   const def = C.ENEMIES[type];
   const e = game.enemyPool.pop() || {};
@@ -151,6 +152,10 @@ export function makeEnemy(game, type, x, y, hpScale) {
   e.wander = game.rand() * 6.283;
   e.attackWalls = false;
   e.knockCd = 0;
+  e.burnT = 0;
+  e.burnDps = 0;
+  e.burnAcc = 0;
+  e.sunT = 0;
   e.hpScale = hpScale;
   game.enemies.push(e);
   return e;
@@ -414,6 +419,15 @@ export function updateEnemies(game, dt) {
     if (e.hitT > 0) e.hitT -= dt;
     if (e.atkT > 0) e.atkT -= dt;
     if (e.knockCd > 0) e.knockCd -= dt;
+    if (e.burnT > 0) {
+      e.burnT -= dt;
+      e.burnAcc += dt;
+      if (e.burnAcc >= 0.5) {
+        e.burnAcc -= 0.5;
+        game.hurtEnemy(e, e.burnDps * 0.5, _burnOpts);
+        if (e.dead) continue;
+      }
+    }
     let spd = e.speed;
     if (e.slowT > 0) {
       e.slowT -= dt;

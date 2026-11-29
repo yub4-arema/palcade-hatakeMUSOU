@@ -1366,6 +1366,80 @@ const ICONS = {
     },
   },
 
+  // 全体の強化（武器全体・設置物全体）
+  wpassive: {
+    w_power(p) {
+      // 力こぶ：赤い上向きの矢印
+      p.poly([8, 1, 14, 8, 10, 8, 10, 15, 6, 15, 6, 8, 2, 8], RED);
+      p.poly([8, 3, 11, 7, 8, 7], 0xff9a8e);
+      p.outline(OL);
+    },
+    w_haste(p) {
+      p.poly([10, 0, 3, 9, 7, 9, 5, 16, 13, 6, 9, 6], YELLOW);
+      p.poly([9, 2, 6, 8, 8, 8], WHITE);
+      p.outline(OL);
+    },
+    w_area(p) {
+      p.ell(8, 8, 7, 7, 0x5fb8ff);
+      p.ell(8, 8, 5, 5, 0x2b3a67);
+      p.ell(8, 8, 2.4, 2.4, 0x8fd8ff);
+      p.px(8, 8, WHITE);
+      p.outline(OL);
+    },
+    w_amount(p) {
+      p.ell(4.5, 11, 3, 3, ORANGE);
+      p.ell(11.5, 11, 3, 3, ORANGE);
+      p.ell(8, 5, 3, 3, ORANGE_L);
+      p.px(7, 4, WHITE);
+      p.px(3, 10, ORANGE_L);
+      p.px(10, 10, ORANGE_L);
+      p.outline(OL);
+    },
+    w_xp(p) {
+      p.poly([8, 1, 14, 7, 8, 15, 2, 7], GREEN);
+      p.poly([8, 1, 11, 7, 8, 7], GREEN_L);
+      p.poly([8, 15, 2, 7, 8, 7], GREEN_D);
+      p.px(7, 4, WHITE);
+      p.outline(OL);
+    },
+  },
+  bpassive: {
+    b_power(p) {
+      p.rect(2, 8, 12, 7, WOOD);
+      p.hl(2, 8, 12, WOOD_L);
+      p.hl(2, 14, 12, WOOD_D);
+      p.poly([8, 0, 13, 6, 10, 6, 10, 9, 6, 9, 6, 6, 3, 6], RED);
+      p.outline(OL);
+    },
+    b_haste(p) {
+      p.ell(8, 8, 7, 7, WHITE);
+      p.ell(8, 8, 5.4, 5.4, 0xe6edf7);
+      p.vl(8, 3, 6, OL);
+      p.hl(8, 8, 4, OL);
+      p.px(8, 8, RED);
+      p.outline(OL);
+    },
+    b_range(p) {
+      p.rect(5, 6, 6, 10, WOOD);
+      p.vl(5, 6, 10, WOOD_L);
+      p.vl(10, 6, 10, WOOD_D);
+      p.poly([3, 6, 8, 0, 13, 6], RED);
+      p.rect(7, 9, 2, 3, OL);
+      p.outline(OL);
+    },
+    b_multi(p) {
+      for (const x of [2, 6, 10]) {
+        p.rect(x, 5, 3, 8, YELLOW);
+        p.poly([x, 5, x + 1.5, 1, x + 3, 5], ORANGE);
+        p.hl(x, 13, 3, ORANGE_D);
+      }
+      p.outline(OL);
+    },
+    b_hp(p) {
+      heart(p, 0);
+      p.outline(OL);
+    },
+  },
   farmer: {
     speed(p) {
       // 羽つきの長靴
@@ -1788,11 +1862,40 @@ export function createSprites() {
     ctx.globalAlpha = prevAlpha;
   }
 
+  // 絵（スプライト）から作るアイコン：新しい武器・設置物と進化。絵がまだ読めていなければ null
+  const ICON_SPRITE = { thunder: 'watering_can', seedgun: 'seed' };
+  function spriteIcon(key) {
+    const evo = key.startsWith('evo:');
+    const k = evo ? key.slice(4) : key;
+    const base = ICON_SPRITE[k] || k;
+    let sh = evo ? sheets.get('evo_' + k) : null;
+    if (!sh || !sh.replaced) sh = sheets.get(base);
+    if (!sh || !sh.replaced) return null;
+    const { w, h } = sh.info;
+    const c = makeCanvas(ICON_SIZE, ICON_SIZE);
+    const x = c.getContext('2d');
+    x.imageSmoothingEnabled = false;
+    const sc = Math.min(1, ICON_SIZE / Math.max(w, h));
+    const dw = Math.max(1, Math.round(w * sc));
+    const dh = Math.max(1, Math.round(h * sc));
+    x.drawImage(sh.img, 0, 0, w, h, Math.floor((ICON_SIZE - dw) / 2), Math.floor((ICON_SIZE - dh) / 2), dw, dh);
+    return c;
+  }
+
   function icon(group, key) {
     const id = group + '/' + key;
     let c = icons.get(id);
     if (c) return c;
-    let a = paintIcon(group, key);
+    let a = key.startsWith('evo:') ? null : paintIcon(group, key);
+    if (!a && (group === 'weapon' || group === 'building')) {
+      c = spriteIcon(key);
+      if (c) {
+        icons.set(id, c);
+        return c;
+      }
+      // 絵が読めるまでは空のアイコン（キャッシュしない）
+      return makeCanvas(ICON_SIZE, ICON_SIZE);
+    }
     if (!a) {
       warnOnce('icon:' + id, `[sprites] 知らないアイコンです: ${id}`);
       const p = new Pix(ICON_SIZE, ICON_SIZE);

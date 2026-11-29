@@ -1,9 +1,9 @@
 // 1回のプレイの状態と更新
 import * as C from './config.js';
 import { Grid } from './grid.js';
-import { stat } from './stats.js';
+import { stat, hasFlag } from './stats.js';
 import { SpatialHash } from './spatial.js';
-import { initArsenal, initStructure, updateArsenal } from './arsenal.js';
+import { initArsenal, initStructure, updateArsenal, refreshWindmills } from './arsenal.js';
 import { updateSpawns, updateEnemies, updateContact, updateFarmerFlow, makeEnemy } from './enemies.js';
 
 const { TILE } = C;
@@ -64,6 +64,7 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
     particlePool: [],
     floaters: [],
     effects: [],
+    puddles: [],
     structures: [],
     buildList: [],
     selected: 0,
@@ -73,6 +74,8 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
     weapons: {},
     buildingLv: {},
     farmerLv: { speed: 0, magnet: 0, vigor: 0 },
+    passiveLv: { w_power: 0, w_haste: 0, w_area: 0, w_amount: 0, w_xp: 0, b_power: 0, b_haste: 0, b_range: 0, b_multi: 0, b_hp: 0 },
+    xpFrac: 0,
     fieldLv: { vigor: 0 },
     xp: 0,
     level: 1,
@@ -170,8 +173,12 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
     if (factor < e.slowF || e.slowT <= 0) e.slowF = factor;
     if (time > e.slowT) e.slowT = time;
   };
-  game.hurtStructure = (s, dmg) => {
+  game.hurtStructure = (s, dmg, attacker) => {
     if (s.hp <= 0) return;
+    // 鉄の柵：かじっている敵に少しダメージを返す
+    if (attacker && !attacker.dead && s.type === 'wood_fence' && hasFlag(game, 'building', 'wood_fence', 'thornsBack')) {
+      game.hurtEnemy(attacker, dmg * 0.8, _reflectOpts);
+    }
     s.hp -= dmg;
     s.hitT = 0.1;
     if (s.hp <= 0) {
@@ -227,6 +234,7 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
     }
   };
 
+  game.refreshWindmills = () => refreshWindmills(game);
   initArsenal(game);
   game.grid.updateFlow();
   return game;
@@ -250,6 +258,31 @@ export function selectBuildIndex(game, i) {
 }
 
 // ---- 置く・撤去 ----
+// 設置物の今の値段（レベルで上がる）
+export function buildCost(game, type) {
+  return C.buildCostAt(type, game.buildingLv[type] || 1);
+}
+
+// 経験値を足す（豊作の強化で増える。端数はためて整数で足す）
+export function gainXp(game, v) {
+  const m = 1 + C.XP_PER_BUMPER * game.passiveLv.w_xp;
+  game.xpFrac += v * m;
+  const n = Math.floor(game.xpFrac);
+  game.xpFrac -= n;
+  game.xp += n;
+  game.cost += n;
+  game.stats.picked += v;
+  let leveled = false;
+  while (game.xp >= game.xpNext) {
+    game.xp -= game.xpNext;
+    game.level++;
+    game.xpNext = C.xpToNext(game.level);
+    game.pendingLevelUps++;
+    leveled = true;
+  }
+  return leveled;
+}
+
 function computeTarget(game) {
   const f = game.farmer;
   const type = game.buildList[game.selected];
@@ -299,7 +332,7 @@ function computeTarget(game) {
   } else if (def.solid && enemyOnTile(game, tx, ty)) {
     ok = false;
     reason = 'blocked';
-  } else if (game.cost < def.cost) {
+  } else if (game.cost < buildCost(game, type)) {
     ok = false;
     reason = 'cost';
   }
@@ -327,6 +360,8 @@ function enemyOnTile(game, tx, ty) {
   game.enemyHash.forEach((tx + 0.5) * TILE, (ty + 0.5) * TILE, TILE, tileEnemyCb);
   return _tileHit;
 }
+
+const _reflectOpts = { kx: 0, ky: 0, knock: 0, noText: true };
 
 export function createStructure(game, type, tx, ty) {
   const def = C.BUILDINGS[type];
@@ -362,7 +397,7 @@ export function placeStructure(game) {
     return false;
   }
   const def = C.BUILDINGS[pt.type];
-  game.cost -= def.cost;
+  game.cost -= buildCost(game, pt.type);
   const s = createStructure(game, pt.type, pt.tx, pt.ty);
   game.stats.built++;
   game.fx.effect('poof', s.x, s.y, 9, 0.3);
@@ -380,43 +415,43 @@ export function removeFacing(game) {
     game.sfx('place_fail');
     return false;
   }
-  game.cost += Math.floor(C.BUILDINGS[s.type].cost / 2);
+  game.cost += Math.floor(buildCost(game, s.type) / 2);
   game.removeStructure(s, 'removed');
   game.stats.removed++;
   return true;
 }
 
 // ---- レベルアップ ----
+// kind: unlock（解放）/ upgrade（強化。上限なし）/ evolve（Lv5 → 進化）
+// group: weapon / building / wpassive / bpassive / farmer / field
 export function levelUpOptions(game) {
   const unlock = [];
+  const evolve = [];
   const upgrade = [];
-  for (const k of Object.keys(C.WEAPONS)) {
-    const lv = game.weapons[k] || 0;
-    if (lv === 0) unlock.push({ id: 'weapon:' + k, kind: 'unlock', group: 'weapon', key: k, level: 1 });
-    else if (lv < C.MAX_LEVEL) upgrade.push({ id: 'weapon:' + k, kind: 'upgrade', group: 'weapon', key: k, level: lv + 1 });
+  const lvOptions = (group, key, lv, table) => {
+    if (lv === 0) unlock.push({ id: group + ':' + key, kind: 'unlock', group, key, level: 1 });
+    else if (lv === C.TABLE_LEVELS && table[key].evo) evolve.push({ id: group + ':' + key, kind: 'evolve', group, key, level: lv + 1 });
+    else upgrade.push({ id: group + ':' + key, kind: 'upgrade', group, key, level: lv + 1 });
+  };
+  for (const k of C.WEAPON_ORDER) lvOptions('weapon', k, game.weapons[k] || 0, C.WEAPONS);
+  for (const k of C.BUILD_ORDER) lvOptions('building', k, game.buildingLv[k] || 0, C.BUILDINGS);
+  // 全体の強化は、対象を1つでも持っているときだけ
+  if (Object.keys(game.weapons).length) {
+    for (const k of C.WEAPON_PASSIVES) upgrade.push({ id: 'wpassive:' + k, kind: 'upgrade', group: 'wpassive', key: k, level: game.passiveLv[k] + 1 });
   }
-  for (const k of C.BUILD_ORDER) {
-    const lv = game.buildingLv[k] || 0;
-    if (lv === 0) unlock.push({ id: 'building:' + k, kind: 'unlock', group: 'building', key: k, level: 1 });
-    else if (lv < C.MAX_LEVEL) upgrade.push({ id: 'building:' + k, kind: 'upgrade', group: 'building', key: k, level: lv + 1 });
-  }
-  for (const k of C.FARMER_UPGRADES) {
-    const lv = game.farmerLv[k] || 0;
-    if (lv < C.MAX_LEVEL) upgrade.push({ id: 'farmer:' + k, kind: 'upgrade', group: 'farmer', key: k, level: lv + 1 });
-  }
-  for (const k of C.FIELD_UPGRADES) {
-    const lv = game.fieldLv[k] || 0;
-    if (lv < C.MAX_LEVEL) upgrade.push({ id: 'field:' + k, kind: 'upgrade', group: 'field', key: k, level: lv + 1 });
-  }
+  for (const k of C.BUILDING_PASSIVES) upgrade.push({ id: 'bpassive:' + k, kind: 'upgrade', group: 'bpassive', key: k, level: game.passiveLv[k] + 1 });
+  for (const k of C.FARMER_UPGRADES) upgrade.push({ id: 'farmer:' + k, kind: 'upgrade', group: 'farmer', key: k, level: (game.farmerLv[k] || 0) + 1 });
+  for (const k of C.FIELD_UPGRADES) upgrade.push({ id: 'field:' + k, kind: 'upgrade', group: 'field', key: k, level: (game.fieldLv[k] || 0) + 1 });
+
   const out = [];
   const pull = (arr) => {
     const i = Math.floor(game.rand() * arr.length);
     return arr.splice(i, 1)[0];
   };
-  // 全部を解放するまでは、解放が少なくとも1つ入る
+  // 進化できるものがあれば必ず1つ、全部を解放するまでは解放も1つ（進化を優先）
+  if (evolve.length) out.push(pull(evolve));
   if (unlock.length) out.push(pull(unlock));
-  const rest = unlock.concat(upgrade);
-  // 解放のほうを少し出やすく（まだ持っていない物を見せたい）
+  const rest = evolve.concat(unlock, upgrade);
   while (out.length < C.CHOICES && rest.length) {
     const i = Math.floor(game.rand() * rest.length);
     out.push(rest.splice(i, 1)[0]);
@@ -437,6 +472,11 @@ export function applyOption(game, opt) {
     game.buildingLv[opt.key] = opt.level;
     rebuildBuildList(game);
     game.refreshStructureHp();
+    game.refreshWindmills();
+  } else if (opt.group === 'wpassive' || opt.group === 'bpassive') {
+    game.passiveLv[opt.key] = opt.level;
+    if (opt.key === 'b_hp') game.refreshStructureHp();
+    if (opt.key === 'b_range') game.refreshWindmills();
   } else if (opt.group === 'farmer') {
     game.farmerLv[opt.key] = opt.level;
     applyFarmerStats(game, true);
@@ -444,16 +484,25 @@ export function applyOption(game, opt) {
     game.fieldLv[opt.key] = opt.level;
     applyFarmerStats(game, true);
   }
-  game.sfx(opt.kind === 'unlock' ? 'unlock' : 'pick');
-  game.fx.burst(f.x, f.y - 6, 10, { colors: ['#ffe45e', '#ffffff', '#7be36b'], speed: 70, life: 0.5, size: 1 });
+  if (opt.kind === 'evolve') {
+    game.sfx('evolve');
+    game.events.push({ type: 'evolve', key: opt.key, group: opt.group });
+    game.fx.shake(5);
+    game.fx.burst(f.x, f.y - 6, 28, { colors: ['#ffe45e', '#fff7c2', '#ffffff', '#ffb300'], speed: 120, life: 0.8, size: 2 });
+    game.fx.effect('ring', f.x, f.y, 70, 0.7);
+  } else {
+    game.sfx(opt.kind === 'unlock' ? 'unlock' : 'pick');
+    game.fx.burst(f.x, f.y - 6, 10, { colors: ['#ffe45e', '#ffffff', '#7be36b'], speed: 70, life: 0.5, size: 1 });
+  }
 }
 
 export function applyFarmerStats(game, heal) {
   const f = game.farmer;
   const L = game.farmerLv;
   const oldMax = f.maxHp;
-  f.speed = C.FARMER.speed * (1 + C.FARMER.speedPerLv * L.speed);
-  f.pickupR = C.FARMER.pickup + C.FARMER.pickupPerLv * L.magnet;
+  // 速さ・拾う範囲は上げるほど効き目が小さくなる（design B-10）
+  f.speed = C.FARMER.speed * (1 + 0.6 * (1 - Math.pow(0.88, L.speed)));
+  f.pickupR = C.FARMER.pickup + 120 * (1 - Math.pow(0.85, L.magnet));
   f.maxHp = C.FARMER.hp + C.FARMER.hpPerLv * L.vigor;
   f.regen = C.FARMER.regenPerLv * L.vigor;
   if (heal) f.hp += f.maxHp - oldMax;
@@ -730,9 +779,7 @@ function updateGems(game, dt) {
         q.y += (dy / d) * step;
         q.z += (4 - q.z) * Math.min(1, 10 * dt);
         if (d < 7) {
-          game.xp += q.v;
-          game.cost += q.v;
-          game.stats.picked += q.v;
+          if (gainXp(game, q.v)) leveled = true;
           game.gemCombo = Math.min(game.gemCombo + 1, 12);
           game.gemComboT = 0.5;
           game.sfx('gem', { pitch: game.gemCombo });
@@ -759,13 +806,6 @@ function updateGems(game, dt) {
           }
           list[i] = list[list.length - 1];
           list.pop();
-          while (game.xp >= game.xpNext) {
-            game.xp -= game.xpNext;
-            game.level++;
-            game.xpNext = C.xpToNext(game.level);
-            game.pendingLevelUps++;
-            leveled = true;
-          }
         }
       }
     }
@@ -828,13 +868,5 @@ export function debugAdvance(game, sec) {
   }
 }
 export function debugXp(game, n) {
-  game.xp += n;
-  game.cost += n;
-  while (game.xp >= game.xpNext) {
-    game.xp -= game.xpNext;
-    game.level++;
-    game.xpNext = C.xpToNext(game.level);
-    game.pendingLevelUps++;
-    game.events.push({ type: 'levelup' });
-  }
+  if (gainXp(game, n)) game.events.push({ type: 'levelup' });
 }

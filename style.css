@@ -1208,6 +1208,9 @@ button:focus-visible {
 .flash[data-kind='heal'] {
   --fc: 90, 220, 100;
 }
+.flash[data-kind='evolve'] {
+  --fc: 255, 220, 80;
+}
 .flash.go {
   animation: flash 0.5s steps(5, end);
 }
@@ -1839,6 +1842,11 @@ button:focus-visible {
   --accent: #e8503a;
   --accent-l: #ffb3a4;
 }
+.card[data-group='wpassive'] {
+  --accent: #e8503a;
+  --accent-l: #ffb3a4;
+}
+.card[data-group='bpassive'],
 .card[data-group='building'] {
   --accent: var(--soil);
   --accent-l: #e6c08f;
@@ -1853,6 +1861,21 @@ button:focus-visible {
 }
 .card[data-kind='unlock'] {
   --bg: #fffbe6;
+}
+.card[data-kind='evolve'] {
+  --bg: #fff3b8;
+  --accent: #e0a000;
+  --accent-l: #ffe45e;
+  box-shadow: 0 0 0 3px #ffd23c, 0 0 18px 4px rgba(255, 210, 60, 0.75);
+}
+.card[data-kind='evolve'] .card-badge {
+  background: linear-gradient(#ffe45e, #f0a81c);
+  color: #3a2200;
+  letter-spacing: 0.08em;
+  animation: wiggle 0.6s steps(2, end) infinite;
+}
+.card-pips i.off {
+  display: none;
 }
 @media (hover: hover) {
   .card:hover:not(:disabled) {
@@ -2327,4 +2350,14 @@ button:focus-visible {
       opacity: 0;
     }
   }
+}
+
+/* 進化した武器・設置物の印 */
+.wslot.evo,
+.slot.evo {
+  box-shadow: 0 0 0 2px #ffd23c, 0 0 8px 1px rgba(255, 210, 60, 0.8);
+}
+.wslot.evo .wlv,
+.slot.evo .slot-lv {
+  color: #ffe45e;
 }

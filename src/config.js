@@ -13,7 +13,6 @@ export const VIEW_BASE = 270; // 画面の短い辺を何ドット相当で描�
 export const PLACE_RANGE = 3; // 置ける範囲：農家のいるマスから何マス以内（カーソルが外なら縁に寄せる）
 
 export const START = { cost: 16, buildings: ['scarecrow', 'wood_fence'], weapons: ['hoe'] };
-export const MAX_LEVEL = 5; // 武器・設置物・強化の最大レベル（第2段階の手順2で上限なしに変える）
 export const TABLE_LEVELS = 5; // 配列の表の段数（Lv1〜5）
 export const EVO_LEVEL = 6; // Lv6 = 進化
 // 項目の種類（stats.js が進化・Lv7 以降・全体の強化のかけ方を決める）
@@ -25,9 +24,11 @@ export const FIELD_KIND = {
   count: 'amount', beeMax: 'amount',
   hp: 'hp',
   healFarmer: 'heal', healField: 'heal',
+  puddleDps: 'power', puddleR: 'area', orbitR: 'area', splashR: 'area',
 };
 export const BREAK_COST = 9; // 流れ場 B で設置物のマスを通る重さ（壊せば通れる）
 export const MAX_ENEMIES = 500;
+export const ENEMY_COUNT_MUL = 1.5; // 敵の湧く数（強さは変えない）
 
 export const FARMER = {
   r: 5, // 設置物・森との当たり（円）
@@ -58,7 +59,7 @@ export const GEM_MAGNET_SPEED = 180;
 
 // レベルアップに必要な経験値（このレベルから次へ）
 export function xpToNext(level) {
-  return 3 + 2 * level + Math.floor(level * level * 0.3);
+  return Math.round(3 + 1.5 * level + 0.22 * level * level);
 }
 
 // ---- 敵 ----
@@ -86,7 +87,7 @@ export function spawnRate(t) {
   const base = 0.22 + t * 0.0042;
   const early = t < 90 ? 0.65 + (t / 90) * 0.35 : 1;
   const rate = base * early;
-  return t > 600 ? rate + (t - 600) * 0.007 : rate;
+  return (t > 600 ? rate + (t - 600) * 0.007 : rate) * ENEMY_COUNT_MUL;
 }
 export const SPAWN = {
   firstAt: 5, // 最初のイノシシ
@@ -95,7 +96,7 @@ export const SPAWN = {
   ringTurn: 0.08, // 湧く角度が回る速さ（ラジアン/秒）
   waveFirst: 75,
   waveEvery: 90, // 大群の波
-  waveCount: (k) => 7 + k * 5,
+  waveCount: (k) => Math.round((7 + k * 5) * ENEMY_COUNT_MUL),
   bossFirst: 300,
   bossEvery: 300, // 波(75+90k)と重ならない時刻（300k）
   bossHp: (k) => 1 + k * 0.6,
@@ -103,30 +104,73 @@ export const SPAWN = {
 
 // ---- 農家の武器（Lv1〜5。配列の添字 = Lv-1） ----
 export const WEAPONS = {
-  hoe: { sprite: 'hoe', start: true, dmg: [10, 13, 17, 22, 28], r: [32, 37, 42, 48, 55], cd: [1.0, 0.92, 0.84, 0.76, 0.68], knock: [110, 120, 130, 145, 160] },
-  sickle: { sprite: 'sickle', dmg: [10, 13, 17, 22, 28], count: [1, 1, 2, 2, 3], range: [80, 90, 100, 110, 120], cd: [2.4, 2.2, 2.0, 1.8, 1.6], speed: 170, hitCd: 0.5 },
-  seedgun: { sprite: 'seed', dmg: [4, 5, 6, 8, 10], rate: [4, 5, 6, 7, 9], range: [100, 110, 120, 130, 140], count: [1, 1, 1, 2, 2], speed: 220, spread: 0.18 },
-  pitchfork: { sprite: 'pitchfork', dmg: [15, 20, 26, 33, 42], cd: [1.6, 1.5, 1.4, 1.2, 1.0], length: [70, 80, 90, 100, 115], count: [1, 1, 2, 2, 3], speed: 260, spread: 0.22, knock: 40 },
-  fertilizer: { sprite: 'fertilizer', dmg: [22, 29, 38, 48, 60], r: [26, 30, 34, 38, 44], cd: [3.2, 3.0, 2.8, 2.5, 2.2], count: [1, 1, 1, 2, 3], range: 110, fuse: 0.7 },
+  hoe: { sprite: 'hoe', start: true, dmg: [10, 13, 17, 22, 28], r: [32, 37, 42, 48, 55], cd: [1.0, 0.92, 0.84, 0.76, 0.68], knock: [110, 120, 130, 145, 160],
+    evo: { mul: { dmg: 2, r: 1.4 }, flag: 'shockwave' } },
+  sickle: { sprite: 'sickle', dmg: [10, 13, 17, 22, 28], count: [1, 1, 2, 2, 3], range: [80, 90, 100, 110, 120], cd: [2.4, 2.2, 2.0, 1.8, 1.6], speed: 170, hitCd: 0.5,
+    evo: { mul: { dmg: 1.8 }, add: { count: 2 }, flag: 'orbit' } },
+  seedgun: { sprite: 'seed', dmg: [4, 5, 6, 8, 10], rate: [4, 5, 6, 7, 9], range: [100, 110, 120, 130, 140], count: [1, 1, 1, 2, 2], speed: 220, spread: 0.18,
+    evo: { mul: { rate: 2, dmg: 1.5 }, add: { count: 1 } } },
+  pitchfork: { sprite: 'pitchfork', dmg: [15, 20, 26, 33, 42], cd: [1.6, 1.5, 1.4, 1.2, 1.0], length: [70, 80, 90, 100, 115], count: [1, 1, 2, 2, 3], speed: 260, spread: 0.22, knock: 40,
+    evo: { mul: { dmg: 2, length: 1.6 }, add: { count: 2 }, flag: 'thunder' } },
+  fertilizer: { sprite: 'fertilizer', dmg: [22, 29, 38, 48, 60], r: [26, 30, 34, 38, 44], cd: [3.2, 3.0, 2.8, 2.5, 2.2], count: [1, 1, 1, 2, 3], range: 110, fuse: 0.7,
+    evo: { mul: { dmg: 2, r: 1.6 }, add: { count: 2 } } },
+  // ---- 第2段階で足した武器 ----
+  tomato: { sprite: 'tomato', dmg: [8, 10, 13, 16, 20], puddleDps: [6, 8, 10, 13, 16], puddleR: [16, 18, 20, 23, 26], puddleDur: [2.5, 2.8, 3.1, 3.5, 4], cd: [2.2, 2.0, 1.8, 1.6, 1.4], count: [1, 1, 2, 2, 3], range: 120, fuse: 0.6,
+    evo: { mul: { puddleR: 1.5, puddleDur: 1.5 }, add: { count: 3 } } },
+  sunflower: { sprite: 'petal', dmg: [6, 8, 10, 13, 16], count: [2, 3, 3, 4, 5], orbitR: [24, 26, 28, 30, 34], spin: 3.2, hitCd: 0.4,
+    evo: { mul: { dmg: 1.8, orbitR: 1.3 }, add: { count: 4 }, flag: 'petalShot' } },
+  chili: { sprite: 'chili', dmg: [9, 12, 15, 19, 24], length: [40, 46, 52, 58, 66], angle: 0.9, cd: [1.4, 1.3, 1.2, 1.1, 1.0],
+    evo: { mul: { dmg: 2, length: 1.5, angle: 1.5 }, flag: 'burn' } },
+  thunder: { sprite: 'watering_can', dmg: [18, 24, 31, 39, 48], count: [1, 1, 2, 2, 3], cd: [2.6, 2.4, 2.2, 2.0, 1.7], range: 150, splashR: 12,
+    evo: { mul: { dmg: 1.8, cd: 0.6 }, add: { count: 3 } } },
 };
+// 武器の並び（HUD・3択の順）
+export const WEAPON_ORDER = ['hoe', 'sickle', 'seedgun', 'pitchfork', 'fertilizer', 'tomato', 'sunflower', 'chili', 'thunder'];
 
 // ---- 設置物（Lv は種類ごとに共通。強化すると置いてある物にも効く） ----
 // solid: 敵と農家が通れない壁。コストは一定（置いた数に関係なし）
 export const BUILDINGS = {
-  wood_fence: { sprite: 'wood_fence', cost: 2, solid: true, hp: [32, 42, 54, 68, 84], start: true },
-  scarecrow: { sprite: 'scarecrow', cost: 10, solid: true, hp: [75, 95, 115, 140, 170], start: true, dmg: [5, 7, 9, 12, 15], rate: [1.6, 1.85, 2.1, 2.4, 2.8], range: [100, 112, 124, 136, 150], speed: 200 },
-  sprinkler: { sprite: 'sprinkler', cost: 16, solid: true, hp: [50, 60, 72, 86, 100], dmg: [3, 4, 5, 6, 8], interval: [1.2, 1.1, 1.0, 0.9, 0.8], r: [34, 38, 42, 46, 52], knock: 90, knockCd: 1.0 },
-  beehive: { sprite: 'beehive', cost: 24, solid: true, hp: [50, 60, 72, 86, 100], beeMax: [2, 3, 4, 5, 6], spawnEvery: [3.0, 2.6, 2.2, 1.8, 1.5], beeDmg: [3, 4, 5, 6, 8], beeSpeed: 90, range: 110 },
-  well: { sprite: 'well', cost: 20, solid: true, hp: [60, 75, 90, 110, 135], healFarmer: [3, 4, 5, 6, 8], healField: [0.6, 0.9, 1.2, 1.6, 2.0], range: [48, 56, 64, 72, 80] },
-  thorns: { sprite: 'thorns', cost: 6, solid: false, hp: [40, 55, 70, 90, 110], dps: [5, 6, 8, 10, 13], slow: [0.55, 0.5, 0.45, 0.4, 0.35], wearPerEnemy: 1.0 },
-  pumpkin_bomb: { sprite: 'pumpkin_bomb', cost: 8, solid: false, hp: [10, 10, 10, 10, 10], trigger: 22, r: [34, 38, 42, 46, 52], dmg: [40, 55, 70, 90, 115] },
+  wood_fence: { sprite: 'wood_fence', evoSprite: 'evo_wood_fence', cost: 2, solid: true, hp: [32, 42, 54, 68, 84], start: true,
+    evo: { mul: { hp: 3 }, flag: 'thornsBack' } },
+  scarecrow: { sprite: 'scarecrow', evoSprite: 'evo_scarecrow', cost: 10, solid: true, hp: [75, 95, 115, 140, 170], start: true, dmg: [5, 7, 9, 12, 15], rate: [1.6, 1.85, 2.1, 2.4, 2.8], range: [100, 112, 124, 136, 150], speed: 200, count: 1, spread: 0.2,
+    evo: { mul: { dmg: 2, range: 1.3 }, add: { count: 2 } } },
+  sprinkler: { sprite: 'sprinkler', evoSprite: 'evo_sprinkler', cost: 16, solid: true, hp: [50, 60, 72, 86, 100], dmg: [3, 4, 5, 6, 8], interval: [1.2, 1.1, 1.0, 0.9, 0.8], r: [34, 38, 42, 46, 52], knock: 90, knockCd: 1.0,
+    evo: { mul: { r: 1.6, dmg: 2, knock: 1.5 } } },
+  beehive: { sprite: 'beehive', evoSprite: 'evo_beehive', cost: 24, solid: true, hp: [50, 60, 72, 86, 100], beeMax: [2, 3, 4, 5, 6], spawnEvery: [3.0, 2.6, 2.2, 1.8, 1.5], beeDmg: [3, 4, 5, 6, 8], beeSpeed: 90, range: 110,
+    evo: { mul: { beeMax: 2, beeDmg: 2 }, flag: 'queen' } },
+  well: { sprite: 'well', evoSprite: 'evo_well', cost: 20, solid: true, hp: [60, 75, 90, 110, 135], healFarmer: [3, 4, 5, 6, 8], healField: [0.6, 0.9, 1.2, 1.6, 2.0], range: [48, 56, 64, 72, 80],
+    evo: { mul: { healFarmer: 2.5, healField: 2.5, range: 1.5 }, flag: 'healStructs' } },
+  thorns: { sprite: 'thorns', evoSprite: 'evo_thorns', cost: 6, solid: false, hp: [40, 55, 70, 90, 110], dps: [5, 6, 8, 10, 13], slow: [0.55, 0.5, 0.45, 0.4, 0.35], wearPerEnemy: 1.0,
+    evo: { mul: { dps: 2.5, slow: 0.7, wearPerEnemy: 0.2 } } },
+  pumpkin_bomb: { sprite: 'pumpkin_bomb', evoSprite: 'evo_pumpkin_bomb', cost: 8, solid: false, hp: [10, 10, 10, 10, 10], trigger: 22, r: [34, 38, 42, 46, 52], dmg: [40, 55, 70, 90, 115],
+    evo: { mul: { r: 1.5, dmg: 2 }, flag: 'chain' } },
+  // ---- 第2段階で足した設置物 ----
+  corn_turret: { sprite: 'corn_turret', evoSprite: 'evo_corn_turret', cost: 18, solid: true, hp: [70, 85, 100, 120, 145], dmg: [20, 27, 35, 45, 58], rate: [0.5, 0.55, 0.6, 0.7, 0.8], range: [170, 185, 200, 215, 235], speed: 260, count: 1, spread: 0.2,
+    evo: { mul: { dmg: 2 }, flag: 'pop' } },
+  chili_tree: { sprite: 'chili_tree', evoSprite: 'evo_chili_tree', cost: 22, solid: true, hp: [60, 72, 86, 100, 120], dmg: [25, 33, 42, 53, 66], r: [24, 27, 30, 33, 37], cd: [3.0, 2.8, 2.6, 2.3, 2.0], count: [1, 1, 1, 2, 2], range: 140, fuse: 0.8,
+    evo: { mul: { r: 1.4 }, add: { count: 2 }, flag: 'firefloor' } },
+  windmill: { sprite: 'windmill', evoSprite: 'evo_windmill', cost: 20, solid: true, hp: [60, 72, 86, 100, 120], boost: [0.20, 0.27, 0.35, 0.44, 0.55], range: [40, 46, 52, 58, 66],
+    evo: { mul: { boost: 1.6, range: 1.5 }, flag: 'gust' } },
 };
 // 置ける順（Q/E で選ぶときの並び）。解放した物だけがこの順で並ぶ
-export const BUILD_ORDER = ['scarecrow', 'wood_fence', 'sprinkler', 'beehive', 'well', 'thorns', 'pumpkin_bomb'];
+export const BUILD_ORDER = ['scarecrow', 'wood_fence', 'sprinkler', 'beehive', 'well', 'thorns', 'pumpkin_bomb', 'corn_turret', 'chili_tree', 'windmill'];
 
 // 設置物が敵に叩かれて壊れる／農家強化など、3択に出る農家・畑の強化
-export const FARMER_UPGRADES = ['speed', 'magnet', 'vigor']; // group 'farmer'
+export const FARMER_UPGRADES = ['speed', 'magnet', 'vigor']; // group 'farmer'（上限なし）
 export const FIELD_UPGRADES = ['vigor']; // group 'field'
+
+// 全体の強化（上限なし。効き目は stats.js）
+export const WEAPON_PASSIVES = ['w_power', 'w_haste', 'w_area', 'w_amount', 'w_xp'];
+export const BUILDING_PASSIVES = ['b_power', 'b_haste', 'b_range', 'b_multi', 'b_hp'];
+export const XP_PER_BUMPER = 0.1; // 豊作 1 段 = 経験値 +10%
+
+// 設置物の値段（今のレベルで決まる。置いた数では変わらない）
+export function buildCostAt(type, lv) {
+  const base = BUILDINGS[type].cost;
+  let c = base * (1 + 0.25 * (lv - 1));
+  if (lv >= EVO_LEVEL) c *= 1.3;
+  return Math.max(1, Math.round(c));
+}
 
 export const CHOICES = 3;
 

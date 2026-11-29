@@ -91,3 +91,10 @@ export function stat(game, group, key, field) {
   }
   return kind === 'amount' || kind === 'hp' ? Math.round(v) : v;
 }
+
+// 進化の特別な効果（flag）が効いているか
+export function hasFlag(game, group, key, flag) {
+  const def = group === 'weapon' ? C.WEAPONS[key] : C.BUILDINGS[key];
+  const lv = group === 'weapon' ? game.weapons[key] : game.buildingLv[key];
+  return lv >= EVO_LEVEL && !!def.evo && def.evo.flag === flag;
+}

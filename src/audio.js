@@ -25,7 +25,7 @@ export const SFX_NAMES = [
   'ui_click', 'ui_move', 'pick', 'place', 'place_fail', 'remove', 'hoe', 'sickle', 'seed', 'pitchfork',
   'bomb_drop', 'explode', 'hit', 'enemy_die', 'enemy_die_big', 'gem', 'levelup', 'farmer_hurt', 'struct_hit',
   'struct_break', 'field_hurt', 'sprinkler', 'bee', 'heal', 'spike', 'boss_warn', 'wave_warn', 'gameover',
-  'pause', 'resume', 'unlock',
+  'pause', 'resume', 'unlock', 'evolve', 'tomato', 'splat', 'petal', 'flame', 'thunder', 'corn',
 ];
 
 // 名前ごとの最短間隔（秒）。書いていない名前は DEFAULT_GAP
@@ -33,16 +33,17 @@ const MIN_GAP = {
   hit: 0.05, enemy_die: 0.05, enemy_die_big: 0.07, seed: 0.05, gem: 0.035, struct_hit: 0.06, spike: 0.06,
   bee: 0.12, sprinkler: 0.2, field_hurt: 0.3, farmer_hurt: 0.12, explode: 0.08, hoe: 0.1, sickle: 0.1, pitchfork: 0.08,
   ui_click: 0.05, ui_move: 0.04, boss_warn: 1.0, wave_warn: 1.0, levelup: 0.5, gameover: 1.0, unlock: 0.3,
+  evolve: 0.6, tomato: 0.12, splat: 0.07, flame: 0.15, thunder: 0.12, corn: 0.1,
 };
 // 名前ごとの音量補正（OfflineAudioContext で測ったピークをそろえた値）
 const TRIM = {
   ui_click: 3.8, ui_move: 2.5, place_fail: 1.6, remove: 1.9, hoe: 2.3, sickle: 2.9, seed: 4.3, pitchfork: 2, bomb_drop: 1.7,
   hit: 2.2, enemy_die: 1.8, enemy_die_big: 1.1, gem: 1.2, levelup: 0.85, farmer_hurt: 4, struct_hit: 2.5, struct_break: 1.5,
   field_hurt: 1.3, sprinkler: 1.3, bee: 1.5, spike: 2.3, boss_warn: 0.7, wave_warn: 0.75, gameover: 0.9, pause: 1.3, resume: 1.3,
-  unlock: 0.9,
+  unlock: 0.9, evolve: 0.8, tomato: 1.7, splat: 1.6, flame: 1.5, thunder: 1.2, corn: 3.2,
 };
 const PRIORITY = {
-  levelup: 1, gameover: 1, boss_warn: 1, wave_warn: 1, explode: 1, unlock: 1, farmer_hurt: 1, pick: 1, struct_break: 1,
+  levelup: 1, gameover: 1, boss_warn: 1, wave_warn: 1, explode: 1, unlock: 1, evolve: 1, farmer_hurt: 1, pick: 1, struct_break: 1,
 };
 
 // ---------------------------------------------------------------------------
@@ -511,6 +512,46 @@ export function createAudio(opts = {}) {
     resume(t) {
       TF(t, 'triangle', 330, 500, 0.07, 0.2);
       TF(t + 0.07, 'triangle', 500, 660, 0.1, 0.2);
+    },
+    evolve(t) {
+      // 金色のファンファーレ：上へ駆け上がって大きく鳴らす
+      const n = [60, 64, 67, 72, 76, 79, 84, 88, 91, 96];
+      for (let i = 0; i < n.length; i++) {
+        TF(t + i * 0.05, 'square', FREQ[n[i]], FREQ[n[i]], 0.14, 0.09, 0.003);
+        TF(t + i * 0.05, 'triangle', FREQ[n[i] - 12], FREQ[n[i] - 12], 0.14, 0.14, 0.003);
+      }
+      const t2 = t + 0.55;
+      for (const m of [72, 76, 79, 84]) {
+        TF(t2, 'triangle', FREQ[m], FREQ[m], 0.7, 0.12, 0.01);
+        TF(t2, 'sine', FREQ[m + 12], FREQ[m + 12], 0.7, 0.07, 0.01);
+      }
+      N(t2, 0.5, 0.2, 'highpass', 4000, 6000, 0.7, 0.002);
+      TF(t, 'sine', 90, 45, 0.4, 0.4, 0.002);
+    },
+    tomato(t) {
+      T(t, 'sine', 600, 220, 0.14, 0.14, 0.01);
+      TF(t + 0.05, 'triangle', 300, 450, 0.08, 0.06, 0.005);
+    },
+    splat(t) {
+      N(t, 0.2, 0.4, 'lowpass', 1800, 300, 0.8, 0.002);
+      TF(t, 'sine', 180, 60, 0.18, 0.4, 0.002);
+      N(t + 0.02, 0.1, 0.14, 'bandpass', 1200, 600, 0.8, 0.002);
+    },
+    petal(t) {
+      TF(t, 'sine', 1100, 1500, 0.06, 0.06, 0.003);
+    },
+    flame(t) {
+      N(t, 0.3, 0.3, 'bandpass', 900, 2200, 0.7, 0.01);
+      N(t, 0.25, 0.2, 'lowpass', 2500, 500, 0.8, 0.01);
+    },
+    thunder(t) {
+      N(t, 0.08, 0.5, 'highpass', 3000, 6000, 0.7, 0.001);
+      N(t + 0.03, 0.5, 0.5, 'lowpass', 1800, 120, 0.8, 0.005);
+      TF(t + 0.03, 'sine', 110, 40, 0.4, 0.5, 0.005);
+    },
+    corn(t) {
+      T(t, 'square', 700, 300, 0.07, 0.07, 0.002);
+      N(t, 0.05, 0.1, 'highpass', 2000, 1500, 0.7, 0.001);
     },
     unlock(t) {
       const n = [1319, 1568, 1976, 2349, 2637, 3136];

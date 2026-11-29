@@ -1,9 +1,9 @@
 // DOM の画面（タイトル・HUD・3択・一時停止・結果）とタッチ操作。
 // DOM は createUI で一度だけ作り、あとは textContent・クラス・幅だけを更新する。
 // updateHud は毎フレーム呼ばれるので、前回の値と比べて変わったときだけ DOM を触る。
-import { BUILDINGS, BUILD_ORDER, WEAPONS, MAX_LEVEL } from './config.js';
+import { BUILD_ORDER, WEAPON_ORDER, TABLE_LEVELS, EVO_LEVEL, buildCostAt } from './config.js';
 
-const WEAPON_KEYS = Object.keys(WEAPONS);
+const WEAPON_KEYS = WEAPON_ORDER;
 const TOUCH_HINTS = new Set(['hint.move', 'hint.place']); // タッチ用の言い回しがあるヒント（キー + '.touch'）
 const BANNER_SLOTS = 3;
 const BANNER_MS = 3400;
@@ -205,10 +205,10 @@ export function createUI({ text, sprites, handlers, root }) {
   const weaponSlots = [];
   for (const k of WEAPON_KEYS) {
     const w = el('div', 'wslot px', weaponsBox);
-    iconEl(w, 'ico-w', 'weapon', k);
+    const wic = iconEl(w, 'ico-w', 'weapon', k);
     const n = el('span', 'wlv', w, '');
     w.hidden = true;
-    weaponSlots.push({ key: k, el: w, n, lv: 0 });
+    weaponSlots.push({ key: k, el: w, ic: wic, n, lv: 0 });
   }
 
   // 中央：生存時間とコスト
@@ -304,7 +304,7 @@ export function createUI({ text, sprites, handlers, root }) {
       const d = i - curSelected;
       if (d !== 0) h.onSelect(d);
     });
-    buildSlots.push({ el: b, ic, idx, lv, price, type: null, aff: null, sel: false, lvN: 0 });
+    buildSlots.push({ el: b, ic, idx, lv, price, priceN: -1, type: null, aff: null, sel: false, lvN: 0 });
   }
 
   // ============================================================
@@ -467,7 +467,7 @@ export function createUI({ text, sprites, handlers, root }) {
     const name = el('span', 'card-name', body);
     const pips = el('span', 'card-pips', body);
     const pipEls = [];
-    for (let p = 0; p < MAX_LEVEL; p++) pipEls.push(el('i', '', pips));
+    for (let p = 0; p < TABLE_LEVELS; p++) pipEls.push(el('i', '', pips));
     const desc = el('span', 'card-desc', body);
     const rec = { el: c, key, badge, ic, grp, name, pips: pipEls, desc, opt: null };
     c.addEventListener('click', () => pickCard(i));
@@ -487,14 +487,23 @@ export function createUI({ text, sprites, handlers, root }) {
       const c = cards[i];
       const o = c.opt;
       if (!o) continue;
-      const descKey = o.kind === 'unlock' ? `${o.group}.${o.key}.desc` : `${o.group}.${o.key}.up`;
+      const evo = o.kind === 'evolve';
+      const nameKey = evo ? `evo.${o.group}.${o.key}.name` : `${o.group}.${o.key}.name`;
+      const descKey = evo ? `evo.${o.group}.${o.key}.desc` : o.kind === 'unlock' ? `${o.group}.${o.key}.desc` : `${o.group}.${o.key}.up`;
       const set = (e, s) => {
         if (e.textContent !== s) e.textContent = s;
       };
       set(c.grp, text.t('group.' + o.group));
-      set(c.name, text.t(`${o.group}.${o.key}.name`));
-      set(c.desc, text.t(descKey));
-      set(c.badge, o.kind === 'unlock' ? text.t('levelup.new') : text.t('levelup.lv', { from: o.level - 1, to: o.level }));
+      set(c.name, text.t(nameKey));
+      let d = text.t(descKey);
+      if (o.group === 'building' && o.kind !== 'unlock') d += ' ' + text.t('levelup.cost', { from: buildCostAt(o.key, o.level - 1), to: buildCostAt(o.key, o.level) });
+      set(c.desc, d);
+      let badge;
+      if (o.kind === 'unlock') badge = text.t('levelup.new');
+      else if (evo) badge = text.t('levelup.evolve');
+      else if (o.level > TABLE_LEVELS) badge = text.t('levelup.star', { to: o.level });
+      else badge = text.t('levelup.lv', { from: o.level - 1, to: o.level });
+      set(c.badge, badge);
     }
   }
   binds.push(renderCards);
@@ -754,11 +763,12 @@ export function createUI({ text, sprites, handlers, root }) {
         c.el.classList.remove('picked');
         c.el.hidden = !o;
         if (!o) continue;
-        paintIcon(c.ic, o.group, o.key);
+        paintIcon(c.ic, o.group, o.kind === 'evolve' ? 'evo:' + o.key : o.key);
         const from = o.kind === 'unlock' ? 0 : o.level - 1;
-        for (let p = 0; p < MAX_LEVEL; p++) {
-          c.pips[p].className = p < from ? 'on' : p < o.level ? 'new' : '';
-        }
+        const showPips = o.group !== 'wpassive' && o.group !== 'bpassive' && o.level <= TABLE_LEVELS;
+        c.pips.forEach((pe, p) => {
+          pe.className = !showPips ? 'off' : p < from ? 'on' : p < o.level ? 'new' : '';
+        });
         c.el.dataset.group = o.group;
         c.el.dataset.kind = o.kind;
         c.el.style.setProperty('--i', String(i));
@@ -925,15 +935,21 @@ export function createUI({ text, sprites, handlers, root }) {
           s.aff = null;
           s.sel = false;
           s.lvN = 0;
+          s.priceN = -1;
           s.el.hidden = !type;
           if (type) {
             paintIcon(s.ic, 'building', type);
-            s.price.textContent = String(BUILDINGS[type].cost);
             s.idx.textContent = String(i + 1);
           }
         }
         if (!type) continue;
-        const aff = cost >= BUILDINGS[type].cost;
+        const lv = game.buildingLv[type] || 1;
+        const price = buildCostAt(type, lv);
+        if (price !== s.priceN) {
+          s.priceN = price;
+          s.price.textContent = String(price);
+        }
+        const aff = cost >= price;
         if (aff !== s.aff) {
           s.aff = aff;
           s.el.classList.toggle('poor', !aff);
@@ -944,10 +960,11 @@ export function createUI({ text, sprites, handlers, root }) {
           s.el.classList.toggle('sel', sel);
           if (sel) scrollSlotIntoView(s.el);
         }
-        const lv = game.buildingLv[type] || 1;
         if (lv !== s.lvN) {
           s.lvN = lv;
-          s.lv.textContent = lv > 1 ? String(lv) : '';
+          s.lv.textContent = lv >= EVO_LEVEL ? '★' + lv : lv > 1 ? String(lv) : '';
+          s.el.classList.toggle('evo', lv >= EVO_LEVEL);
+          paintIcon(s.ic, 'building', lv >= EVO_LEVEL ? 'evo:' + type : type);
         }
       }
       if (n !== L.n) {
@@ -961,7 +978,9 @@ export function createUI({ text, sprites, handlers, root }) {
         if (lv !== w.lv) {
           w.lv = lv;
           w.el.hidden = lv <= 0;
-          w.n.textContent = lv > 1 ? String(lv) : '';
+          w.n.textContent = lv >= EVO_LEVEL ? '★' + lv : lv > 1 ? String(lv) : '';
+          w.el.classList.toggle('evo', lv >= EVO_LEVEL);
+          if (lv > 0) paintIcon(w.ic, 'weapon', lv >= EVO_LEVEL ? 'evo:' + w.key : w.key);
           if (lv > 1) restartAnim(w.el, 'pop');
         }
       }
@@ -999,7 +1018,7 @@ export function createUI({ text, sprites, handlers, root }) {
       muteBtn.setAttribute('aria-label', text.t(muted ? 'hud.unmute' : 'hud.mute'));
     },
     flash(kind) {
-      flashEl.dataset.kind = kind === 'field' || kind === 'heal' ? kind : 'hurt';
+      flashEl.dataset.kind = kind === 'field' || kind === 'heal' || kind === 'evolve' ? kind : 'hurt';
       restartAnim(flashEl, 'go');
     },
     isBlocking() {
