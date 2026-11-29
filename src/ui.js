@@ -121,7 +121,25 @@ export function createUI({ text, sprites, handlers, root }) {
   const titleBody = el('div', 'title-body', band);
   const howto = el('p', 'howto', titleBody);
   bindText(howto, 'title.howto');
-  const bestChip = el('div', 'chip best-chip', titleBody);
+  // ---- メニュー（main：ひとりで守る／みんなと競う、solo：難易度、versus：競う・ランキング） ----
+  const mainMenu = el('div', 'tmenu tmenu-main', titleBody);
+  const loadWrap = el('div', 'loading', mainMenu);
+  const loadTrack = el('div', 'track', loadWrap);
+  const loadFill = el('div', 'fill', loadTrack);
+  const loadText = el('div', 'load-text', loadWrap);
+  let loadPct = 0;
+  bind(() => {
+    const s = text.t('title.loading') + ' ' + loadPct + '%';
+    if (loadText.textContent !== s) loadText.textContent = s;
+  });
+  const mainBtns = el('div', 'main-btns', mainMenu);
+  const soloBtn = menuButton(mainBtns, 'btn btn-main btn-big', () => setTitleMenu('solo'));
+  bindText(soloBtn, 'title.solo');
+  const versusBtn = menuButton(mainBtns, 'btn btn-big btn-alt', () => setTitleMenu('versus'));
+  bindText(versusBtn, 'title.versus');
+
+  const soloMenu = el('div', 'tmenu tmenu-solo', titleBody);
+  const bestChip = el('div', 'chip best-chip', soloMenu);
   const bestIcon = iconEl(bestChip, 'ico-s', 'ui', 'star');
   const bestText = el('span', '', bestChip);
   let titleBest = null;
@@ -130,7 +148,7 @@ export function createUI({ text, sprites, handlers, root }) {
     if (bestText.textContent !== s) bestText.textContent = s;
     bestIcon.style.visibility = titleBest === null ? 'hidden' : 'visible';
   });
-  const diffRow = el('div', 'lang-row diff-row', titleBody);
+  const diffRow = el('div', 'lang-row diff-row', soloMenu);
   const diffBtns = [];
   for (const d of ['easy', 'normal', 'hard']) {
     const b = menuButton(diffRow, 'btn btn-lang', () => h.onDifficulty && h.onDifficulty(d));
@@ -145,29 +163,34 @@ export function createUI({ text, sprites, handlers, root }) {
       x.b.classList.toggle('on', on);
     }
   });
-  const titleLang = langRow(titleBody);
-  const startArea = el('div', 'start-area', titleBody);
-  const loadWrap = el('div', 'loading', startArea);
-  const loadTrack = el('div', 'track', loadWrap);
-  const loadFill = el('div', 'fill', loadTrack);
-  const loadText = el('div', 'load-text', loadWrap);
-  let loadPct = 0;
-  bind(() => {
-    const s = text.t('title.loading') + ' ' + loadPct + '%';
-    if (loadText.textContent !== s) loadText.textContent = s;
-  });
-  const startBtn = menuButton(startArea, 'btn btn-main btn-big', () => {
+  const startBtn = menuButton(soloMenu, 'btn btn-main btn-big', () => {
     if (h.onStart) h.onStart();
   });
   startBtn.disabled = true;
   bindText(startBtn, 'title.start');
-  const rankRow = el('div', 'btn-row rank-row', titleBody);
-  const rankBtn = menuButton(rankRow, 'btn btn-main', () => h.onStartRanking && h.onStartRanking());
-  bindText(rankBtn, 'title.rank_mode');
+  const soloBack = menuButton(soloMenu, 'btn btn-back', () => setTitleMenu('main'));
+  bindText(soloBack, 'title.back');
+
+  const versusMenu = el('div', 'tmenu tmenu-versus', titleBody);
+  const versusNote = el('p', 'versus-note', versusMenu);
+  bindText(versusNote, 'title.versus_note');
+  const rankBtn = menuButton(versusMenu, 'btn btn-main btn-big', () => h.onStartRanking && h.onStartRanking());
+  bindText(rankBtn, 'title.compete');
   rankBtn.disabled = true;
-  const boardBtn = menuButton(rankRow, 'btn', () => h.onShowBoard && h.onShowBoard());
+  const boardBtn = menuButton(versusMenu, 'btn', () => h.onShowBoard && h.onShowBoard());
   bindText(boardBtn, 'title.rank_board');
   boardBtn.disabled = true;
+  const versusBack = menuButton(versusMenu, 'btn btn-back', () => setTitleMenu('main'));
+  bindText(versusBack, 'title.back');
+
+  const titleLang = langRow(titleBody);
+  let titleMenu = 'main';
+  function setTitleMenu(m) {
+    titleMenu = m;
+    title.dataset.menu = m;
+    blur();
+  }
+  title.dataset.menu = 'main';
 
   /** 言語切替のボタン 2 つ（タイトルと一時停止で使う） */
   function langRow(parent) {
@@ -802,6 +825,7 @@ export function createUI({ text, sprites, handlers, root }) {
       clearTimeout(resTimer);
       cancelAnimationFrame(resRaf);
       titleOn = true;
+      setTitleMenu('main');
       setConfirm(false);
       root.classList.remove('is-play', 'ov-levelup', 'ov-pause', 'ov-result', 'ov-board');
       boardOn = false;
@@ -1147,7 +1171,7 @@ export function createUI({ text, sprites, handlers, root }) {
       }
       return;
     }
-    if (titleOn && e.code === 'Enter' && !e.repeat && !startBtn.disabled) {
+    if (titleOn && titleMenu === 'solo' && e.code === 'Enter' && !e.repeat && !startBtn.disabled) {
       const a = document.activeElement;
       if (a && a.tagName === 'BUTTON') return; // フォーカス中のボタンの Enter はそのボタンの動き
       e.preventDefault();
