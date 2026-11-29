@@ -186,3 +186,8 @@ export const FEEL = {
   maxParticles: 400,
   maxFloaters: 40,
 };
+
+// ランキングモード：全員同じ乱数の種（敵の湧き方・3択の中身が同じ）
+export const RANKING_SEED = 20261129;
+export const RANKING_TOP = 20;
+export const RANKING_MAX_SEC = 3 * 60 * 60; // これを超える記録は送らない

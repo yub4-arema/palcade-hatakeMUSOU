@@ -146,6 +146,13 @@ export function createUI({ text, sprites, handlers, root }) {
   });
   startBtn.disabled = true;
   bindText(startBtn, 'title.start');
+  const rankRow = el('div', 'btn-row rank-row', titleBody);
+  const rankBtn = menuButton(rankRow, 'btn btn-main', () => h.onStartRanking && h.onStartRanking());
+  bindText(rankBtn, 'title.rank_mode');
+  rankBtn.disabled = true;
+  const boardBtn = menuButton(rankRow, 'btn', () => h.onShowBoard && h.onShowBoard());
+  bindText(boardBtn, 'title.rank_board');
+  boardBtn.disabled = true;
 
   /** 言語切替のボタン 2 つ（タイトルと一時停止で使う） */
   function langRow(parent) {
@@ -606,11 +613,60 @@ export function createUI({ text, sprites, handlers, root }) {
   const resBestRow = el('div', 'res-best', resPanel);
   const resBestIcon = iconEl(resBestRow, 'ico-s', 'ui', 'flag');
   const resBestText = el('span', '', resBestRow);
+  const resRank = el('div', 'res-rank', resPanel);
   const resBtns = el('div', 'btn-row res-btns', resPanel);
   const retryBtn = menuButton(resBtns, 'btn btn-main btn-big', () => h.onRetry && h.onRetry());
   bindText(retryBtn, 'result.retry');
+  const resBoardBtn = menuButton(resBtns, 'btn', () => h.onShowBoard && h.onShowBoard());
+  bindText(resBoardBtn, 'title.rank_board');
   const titleBtn = menuButton(resBtns, 'btn', () => h.onTitle && h.onTitle());
   bindText(titleBtn, 'result.title');
+  // rank: null | { status: 'loading' | 'ok' | 'out' | 'error' | 'skipped', rank }
+  let resRankData = null;
+  bind(() => {
+    let s = '';
+    const r = resRankData;
+    if (r) {
+      if (r.status === 'loading') s = text.t('rank.sending');
+      else if (r.status === 'ok') s = text.t('rank.your_rank', { rank: r.rank });
+      else if (r.status === 'out') s = text.t('rank.out');
+      else if (r.status === 'skipped') s = text.t('rank.skipped');
+      else s = text.t('rank.error');
+    }
+    if (resRank.textContent !== s) resRank.textContent = s;
+    resRank.hidden = !s;
+    resBoardBtn.hidden = !r;
+  });
+
+  // ============================================================
+  // ランキング盤
+  // ============================================================
+  const board = el('section', 'overlay board', root);
+  const boardPanel = el('div', 'dialog px board-panel', board);
+  const boardTitle = el('h2', 'dlg-title', boardPanel);
+  bindText(boardTitle, 'rank.title');
+  const boardNote = el('p', 'dlg-sub', boardPanel);
+  const boardList = el('ol', 'board-list', boardPanel);
+  const boardClose = menuButton(el('div', 'btn-row', boardPanel), 'btn btn-main', () => h.onCloseBoard && h.onCloseBoard());
+  bindText(boardClose, 'rank.close');
+  // data: { status: 'loading' | 'ok' | 'error', rows: [{ rank, name, time, me }] }
+  let boardData = { status: 'loading', rows: [] };
+  let boardOn = false;
+  bind(() => {
+    let note = '';
+    if (boardData.status === 'loading') note = text.t('rank.loading');
+    else if (boardData.status === 'error') note = text.t('rank.error_load');
+    else if (!boardData.rows.length) note = text.t('rank.empty');
+    else note = text.t('rank.note');
+    if (boardNote.textContent !== note) boardNote.textContent = note;
+    boardList.replaceChildren();
+    for (const r of boardData.rows) {
+      const li = el('li', r.me ? 'me' : '', boardList);
+      el('span', 'rk', li, String(r.rank));
+      el('span', 'nm', li, r.name);
+      el('span', 'tm', li, fmtTime(r.time));
+    }
+  });
   let resData = null;
   let resTimer = 0;
   let resRaf = 0;
@@ -710,6 +766,8 @@ export function createUI({ text, sprites, handlers, root }) {
       loadFill.style.width = '100%';
       title.classList.add('ready');
       startBtn.disabled = false;
+      rankBtn.disabled = false;
+      boardBtn.disabled = false;
     },
 
     showTitle(best) {
@@ -724,7 +782,8 @@ export function createUI({ text, sprites, handlers, root }) {
       cancelAnimationFrame(resRaf);
       titleOn = true;
       setConfirm(false);
-      root.classList.remove('is-play', 'ov-levelup', 'ov-pause', 'ov-result');
+      root.classList.remove('is-play', 'ov-levelup', 'ov-pause', 'ov-result', 'ov-board');
+      boardOn = false;
       resetToasts();
       setScreen('title');
     },
@@ -736,7 +795,8 @@ export function createUI({ text, sprites, handlers, root }) {
       clearTimeout(pickTimer);
       clearTimeout(resTimer);
       cancelAnimationFrame(resRaf);
-      root.classList.remove('ov-levelup', 'ov-pause', 'ov-result');
+      root.classList.remove('ov-levelup', 'ov-pause', 'ov-result', 'ov-board');
+      boardOn = false;
       root.classList.add('is-play');
       resetHudCache();
       resetToasts();
@@ -819,6 +879,7 @@ export function createUI({ text, sprites, handlers, root }) {
         gaveUp: !!r.gaveUp,
       };
       resultOn = true;
+      resRankData = r.rank || null;
       releaseTouch();
       resKills.textContent = String(resData.kills);
       resLevel.textContent = String(resData.level);
@@ -847,7 +908,27 @@ export function createUI({ text, sprites, handlers, root }) {
       restartAnim(result, 'enter');
       setScreen('result');
     },
+    setResultRank(r) {
+      resRankData = r;
+      for (const f of binds) f();
+    },
+    showBoard(data) {
+      boardData = data;
+      for (const f of binds) f();
+      if (!boardOn) {
+        boardOn = true;
+        setOverlay('board', true);
+        restartAnim(board, 'enter');
+      }
+    },
+    hideBoard() {
+      boardOn = false;
+      setOverlay('board', false);
+      board.classList.remove('enter');
+      blur();
+    },
     hideResult() {
+      resRankData = null;
       resultOn = false;
       clearTimeout(resTimer);
       cancelAnimationFrame(resRaf);

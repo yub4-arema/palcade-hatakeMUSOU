@@ -30,6 +30,8 @@ analytics.logOnboardingFunnelStep(1, 'Loaded');
 
 // ② セーブ（言語・自己ベスト）と辞書
 const prefs = (await save.get('prefs')) || {};
+const rankBestSaved = (await save.get('rankBest')) || null;
+let rankBest = rankBestSaved && typeof rankBestSaved.time === 'number' ? rankBestSaved.time : null;
 const bestSaved = (await save.get('best')) || null;
 let best = bestSaved && typeof bestSaved.time === 'number' ? bestSaved.time : null;
 const text = await palcade.i18n.create({ messages: MESSAGES, ...(prefs.locale ? { locale: prefs.locale } : {}) });
@@ -52,11 +54,16 @@ let pauseReturn = 'play';
 let game = null;
 let options = null;
 let starting = false;
+let mode = 'normal'; // normal | ranking
+let playStartedAt = 0;
 const funnel = { moved: false, placed: false, levelup: false, result: false };
 
 const handlers = {
-  onStart: () => startPlay(),
-  onRetry: () => startPlay(),
+  onStart: () => startPlay('normal'),
+  onStartRanking: () => startPlay('ranking'),
+  onRetry: () => startPlay(mode),
+  onShowBoard: () => showBoard(),
+  onCloseBoard: () => ui.hideBoard(),
   onTitle: () => toTitle(),
   onResume: () => resume(),
   onPause: () => pause(),
@@ -151,15 +158,18 @@ function toTitle() {
   blurFocus();
 }
 
-async function startPlay() {
+async function startPlay(m = 'normal') {
   if (starting) return;
   starting = true;
   try {
     audio.unlock();
     await palcade.gameservice.start();
     ui.hideResult();
-    const seed = debugOn ? 12345 : (Math.random() * 4294967296) >>> 0;
+    ui.hideBoard();
+    mode = m === 'ranking' ? 'ranking' : 'normal';
+    const seed = debugOn ? 12345 : mode === 'ranking' ? C.RANKING_SEED : (Math.random() * 4294967296) >>> 0;
     game = createGame({ debug: debugOn, seed });
+    playStartedAt = performance.now();
     game.onSfx = (n, o) => audio.sfx(n, o);
     funnel.moved = funnel.placed = funnel.levelup = false;
     if (debugOn) {
@@ -254,6 +264,35 @@ function pickOption(id) {
   blurFocus();
 }
 
+function boardRows(list) {
+  const arr = Array.isArray(list) ? list : [];
+  return arr
+    .map((r, i) => ({ rank: i + 1, name: String(r.name ?? ''), time: Number(r.best) || 0, me: r.userId === palcade.player.id }))
+    .filter((r) => r.name !== '' || r.time > 0);
+}
+
+async function showBoard() {
+  ui.showBoard({ status: 'loading', rows: [] });
+  try {
+    ui.showBoard({ status: 'ok', rows: boardRows(await scores.top(C.RANKING_TOP)) });
+  } catch (err) {
+    console.warn('ranking load failed', err);
+    ui.showBoard({ status: 'error', rows: [] });
+  }
+}
+
+async function submitRank(time) {
+  try {
+    await scores.submit(time);
+    const rows = boardRows(await scores.top(C.RANKING_TOP));
+    const mine = rows.find((r) => r.me);
+    ui.setResultRank(mine ? { status: 'ok', rank: mine.rank } : { status: 'out', rank: 0 });
+  } catch (err) {
+    console.warn('ranking submit failed', err);
+    ui.setResultRank({ status: 'error', rank: 0 });
+  }
+}
+
 async function finishGame() {
   state = 'result';
   input.enabled = false;
@@ -261,17 +300,31 @@ async function finishGame() {
   ui.hidePlay();
   const time = Math.floor(game.t);
   let isBest = false;
+  let shownBest = best;
+  const ranking = mode === 'ranking';
+  const wall = (performance.now() - playStartedAt) / 1000;
+  // 簡易チェック：現実の経過時間より長い記録や、常識外れの長さは送らない
+  const plausible = time <= wall + 5 && time <= C.RANKING_MAX_SEC;
   if (!debugOn) {
-    if (best === null || time > best) {
+    if (ranking) {
+      if (plausible && (rankBest === null || time > rankBest)) {
+        isBest = rankBest !== null || time > 0;
+        rankBest = time;
+        save.set('rankBest', { time });
+      }
+      shownBest = rankBest;
+    } else if (best === null || time > best) {
       isBest = best !== null || time > 0;
       best = time;
+      shownBest = best;
       save.set('best', { time });
     }
-    scores.submit(time);
   }
   audio.music(null);
   audio.jingle('result');
-  ui.showResult({ time, kills: game.stats.kills, level: game.level, built: game.stats.built, best, isBest, gaveUp: game.gaveUp });
+  const rank = ranking && !debugOn ? { status: plausible ? 'loading' : 'skipped', rank: 0 } : null;
+  ui.showResult({ time, kills: game.stats.kills, level: game.level, built: game.stats.built, best: shownBest, isBest, gaveUp: game.gaveUp, rank });
+  if (ranking && !debugOn && plausible) submitRank(time);
   if (!funnel.result) {
     funnel.result = true;
     analytics.logOnboardingFunnelStep(6, 'First result');

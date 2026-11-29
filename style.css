@@ -1397,8 +1397,61 @@ button:focus-visible {
 }
 .ov-levelup .levelup,
 .ov-pause .pause,
-.ov-result .result {
+.ov-result .result,
+.ov-board .board {
   display: flex;
+}
+.ov-board .board {
+  z-index: 8;
+}
+.rank-row {
+  margin-top: calc(var(--u) * 2);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.res-rank {
+  font-size: var(--fs);
+  color: var(--ink);
+  text-align: center;
+}
+.res-rank[hidden],
+.res-btns [hidden] {
+  display: none;
+}
+.board-panel {
+  width: min(100%, 440px);
+  max-height: 100%;
+  gap: 10px;
+}
+.board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-height: 46vh;
+  overflow-y: auto;
+  scrollbar-width: none;
+  font-variant-numeric: tabular-nums;
+}
+.board-list li {
+  display: grid;
+  grid-template-columns: 2.4em 1fr auto;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: var(--fs);
+  border-bottom: 2px dashed var(--cream-d);
+}
+.board-list li .nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-list li.me {
+  background: var(--straw-l);
+  color: var(--ink);
+}
+.board-list li:nth-child(-n + 3) .rk {
+  color: var(--straw-d);
 }
 /* 幕の下にいる知らせ・ヒントは見せない（文字がぶつかる） */
 .ov-levelup .toasts,
