@@ -1,7 +1,7 @@
 // ハタケ無双 / Farm Fortress — BGM（Web Audio のコード合成。音源ファイルは使わない）
 //
-// 方向：東方っぽいノリ（速いテンポ・短調で泣きのある主旋律・ピアノの分散和音・うねるベース）
-//      ＋ 洋風カントリー（フィドルの主旋律・バンジョーのロール・ブラシの汽車リズム・手拍子）
+// プレイ曲：のんびりした洋風カントリー（口笛・フィドル・バンジョー・アコギ・ウッドベース）。サビだけ少し東方っぽく
+// タイトル曲：ピアノとフィドルのしっとりした曲
 //
 // 1 曲ごとの音のつなぎ（rig）
 //   楽器ごとのチャンネル（音量・左右・残響の送り）→ 曲バス（フェード用）→ musicBus
@@ -32,80 +32,54 @@ function parseChord(s) {
 }
 
 // ---------------------------------------------------------------------------
-// プレイ曲「畑は今日も大騒ぎ」：イ短調 150 BPM、64 小節（約 1 分 42 秒）
-//   イントロ 8 → A 16 → B 8 → サビ 16 → 間奏（バンジョー）8 → サビ後半 8
+// プレイ曲「のんびり牧場」：ト長調 104 BPM（ゆるいシャッフル）、44 小節（約 1 分 42 秒）
+//   イントロ 4 → A（口笛）16 → サビ（フィドル）8 → 間奏（フィドルとバンジョー）8 → サビ 8
+//   東方っぽさはサビだけ少し：Bm・Em を通る進行と、最後の 16 分の駆け上がり
+//   楽器はカントリーだけ：口笛・フィドル・バンジョー・アコギの刻み・ウッドベース・ブラシ・手拍子
 // ---------------------------------------------------------------------------
-const SABI = [
-  'a5 - - g5 - a5 c6 -', 'b5 - - a5 - g5 d5 -', 'e5 - - g5 - b5 e6 -', 'e6 - - - d6 c6 b5 c6',
-  'a5 - - g5 - a5 c6 -', 'd6 - - c6 - b5 g5 -', 'c6 - - b5 - a5 e6 -', 'e6 - - - - - - - a5 b5 c6 d6 e6 d6 c6 b5',
-  'a5 - - g5 - a5 c6 -', 'b5 - - a5 - g5 d6 -', 'e6 - - d6 - b5 g5 -', 'a5 - - - c6 - e6 -',
-  'f6 - - e6 - d6 a5 -', 'g#5 - - a5 - b5 d6 -', 'c6 - - b5 - a5 e5 -', 'a5 - - - - - . .',
+const C_SABI = [
+  'b5 - - - c6 - d6 -', 'e6 - - - d6 - a5 -', 'd6 - - - b5 - f#5 -', 'g5 - - - b5 - e6 -',
+  'e6 - - g6 - e6 d6 c6', 'd6 - - - a5 - f#5 a5', 'b5 - - - - - - - g5 a5 b5 d6 e6 d6 b5 a5', 'g5 - - - - - . .',
 ];
-const INTRO_1 = 'a5 - e5 a5 c6 - b5 a5 e5 - a5 b5 c6 b5 a5 g5';
-const BREAK_1 = 'a4 c5 e5 a4 c5 e5 a4 c5 e5 - g5 - a5 - - -';
+const C_BREAK = 'd5 g5 b5 g5 d5 g5 b5 d6';
+const REST = '. . . . . . . .';
 
 const PLAY = {
-  bpm: 150,
-  key: [9, 11, 0, 2, 4, 5, 7], // イ短調（ホ長調の和音のときはソ→ソ#）
-  drone: 76, // バンジョーの 5 弦（E5）
+  bpm: 104,
+  style: 'country',
+  swing: 0.45, // 裏の 8 分を 16 分のこのぶんだけ遅らせる
+  key: [7, 9, 11, 0, 2, 4, 6], // ト長調
+  drone: 74, // バンジョーの 5 弦（D5）
   sections: [
-    {
-      tag: 'intro',
-      chords: 'Am Am F,G E Am Am F,G E',
-      melody: [
-        INTRO_1, 'a5 - - - e6 - d6 c6 b5 - c6 - a5 - - -',
-        'f5 a5 c6 f6 e6 c6 a5 c6 g5 b5 d6 g6 f6 d6 b5 d6', 'e6 - - - d6 - c6 - b5 - g#5 - e5 - - -',
-        INTRO_1, 'a5 - - - e6 - g6 - a6 - g6 e6 d6 c6 b5 a5',
-        'f6 - e6 - d6 - c6 - d6 - c6 - b5 - g5 -', 'g#5 - b5 - e6 - - - e6 d6 c6 b5 g#5 e5 g#5 b5',
-      ],
-    },
+    { tag: 'intro', chords: 'G C G D', melody: [REST, REST, REST, '. . . . . . g5 a5'] },
     {
       tag: 'a',
-      chords: 'Am G F E Am G F G C G Am Em F G E E',
+      chords: 'G C G D G C D G Em C G D C D G G',
       melody: [
-        'e5 - a5 - b5 - c6 b5', 'b5 - g5 - d5 - g5 a5', 'a5 - c6 - f6 - e6 c6', 'b5 - - - g#5 - e5 -',
-        'e5 - a5 - b5 - c6 d6', 'e6 - d6 - b5 - g5 b5', 'c6 - a5 - f5 - a5 c6', 'd6 - - - b5 - d6 -',
-        'e6 - g6 - e6 - d6 c6', 'd6 - b5 - g5 - b5 d6', 'c6 - e6 - a6 - g6 e6', 'g6 - - - e6 - b5 -',
-        'a5 - c6 - f6 - e6 d6', 'd6 - b5 - g6 - f6 d6', 'e6 - b5 - g#5 - b5 d6', 'e6 - - - - - . .',
+        'b5 - - a5 g5 - d5 -', 'e5 - g5 - c6 - b5 a5', 'g5 - - - d5 - e5 g5', 'a5 - - - - - d5 e5',
+        'g5 - - a5 b5 - d6 -', 'e6 - d6 c6 b5 - a5 -', 'g5 - a5 - b5 - a5 f#5', 'g5 - - - - - b5 c6',
+        'd6 - - b5 g5 - b5 -', 'c6 - - a5 e5 - a5 -', 'b5 - g5 - d5 - g5 -', 'a5 - - - - - b5 c6',
+        'e6 - - d6 c6 - e6 -', 'd6 - - c6 b5 - a5 -', 'g5 - b5 - d6 - b5 a5', 'g5 - - - . . g5 a5',
       ],
     },
-    {
-      tag: 'b',
-      chords: 'Dm Em F G Dm Em F E',
-      melody: [
-        'd5 - f5 - . a5 - g5', 'g5 - e5 - b4 - e5 -', 'f5 - e5 - f5 - a5 -', 'g5 - - - d5 - b4 -',
-        'd5 - f5 - . a5 - c6', 'b5 - g5 - e5 - g5 -', 'a5 - g5 - f5 - e5 -',
-        'e5 - - - . . e4 g#4 b4 d5 e5 g#5 b5 - a5 g#5',
-      ],
-    },
-    { tag: 'sabi', chords: 'F G Em Am F G Am Am F G Em Am Dm E Am Am', melody: SABI },
+    { tag: 'sabi', chords: 'C D Bm Em C D G G', melody: C_SABI },
     {
       tag: 'break',
-      chords: 'Am Am F G Am Am E E',
+      chords: 'G C G D G C D G',
       melody: [
-        BREAK_1, 'a5 g5 e5 g5 a5 - c6 - b5 a5 g5 e5 d5 e5 g5 -',
-        'f5 a5 c6 f5 a5 c6 f5 a5 c6 - d6 - c6 - a5 -', 'g5 - b5 - d6 - g6 - f6 - d6 - b5 - g5 -',
-        BREAK_1, 'c6 - b5 a5 g5 a5 b5 c6 d6 - e6 - g6 - e6 -',
-        'e6 - d6 c6 b5 c6 b5 a5 g#5 a5 g#5 f5 e5 - - -', 'e5 - g#5 - b5 - d6 - e6 - g#6 - b6 - - -',
+        C_BREAK, 'e6 - c6 - g5 - e5 -', C_BREAK, 'f#5 a5 d6 a5 f#5 a5 d6 -',
+        REST, REST, REST, '. . . . . . g5 a5',
       ],
     },
-    {
-      tag: 'sabi',
-      chords: 'F G Em Am Dm E Am Am',
-      melody: [SABI[0], SABI[1], SABI[2], SABI[3], SABI[12], SABI[13], SABI[14], SABI[15]],
-    },
+    { tag: 'sabi', chords: 'C D Bm Em C D G G', melody: C_SABI },
   ],
 };
 
 // しきい値：この intensity 以上で鳴る（2 = 鳴らない）。前半で層が出そろうように低めにしてある
 const PLAY_CFG = {
-  leadVol: 0.13,
-  th_bass: 0.04, th_brush: 0.08, th_kick: 0.14, th_snare: 0.2, th_banjo: 0.28, th_strings: 0.38,
-  th_harm: 0.48, th_train: 0.58, th_clap: 0.66, th_octave: 0.74, th_drive: 0.86,
-  bassPat: [0, 12, 7, 12, 0, 12, 7, 10], // 8 分ずつ（根音・オクターブ・5 度）
-  arpPat: [0, 2, 3, 4, 5, 4, 3, 2, 0, 2, 3, 4, 6, 5, 4, 3], arpEvery: 1, arpVol: 0.05,
-  bassVol: 0.2, bassLen: 1.7, padVol: 0.033, banjoVol: 0.07, kickVol: 0.34, snareVol: 0.12,
-  brushVol: 0.05, clapVol: 0.07,
+  whistleVol: 0.22, leadVol: 0.17, guitarVol: 0.07, bassVol: 0.36, banjoVol: 0.085, brushVol: 0.1, clapVol: 0.1,
+  th_bass: 0.04, th_brush: 0.1, th_banjo: 0.2, th_upstrum: 0.3, th_harm: 0.4, th_clap: 0.5,
+  th_walk: 0.6, th_shuffle: 0.7, th_octave: 0.82,
 };
 
 // ---------------------------------------------------------------------------
@@ -205,7 +179,7 @@ function buildSong(def, cfg) {
     }
   }
   return {
-    cfg, bars, steps, sd: 60 / def.bpm / 4, key: def.key, drone: def.drone,
+    cfg, bars, steps, sd: 60 / def.bpm / 4, key: def.key, drone: def.drone, style: def.style || '', swing: def.swing || 0,
     lead, leadLen, chordPc, chordThird, tag, secStart, secEnd,
   };
 }
@@ -263,6 +237,8 @@ export function createMusicEngine(ctx, res) {
     pad: [1, 0, 0.55, 0],
     drums: [1, 0, 0.1, 0],
     hat: [1, 0.18, 0.08, 0],
+    whistle: [1, 0, 0.3, 0.14],
+    guitar: [1, 0.25, 0.16, 0],
   };
 
   // 1 曲ぶんのつなぎを作る。dispose で全部切る
@@ -548,8 +524,174 @@ export function createMusicEngine(ctx, res) {
     noise(dest, t, 1.4, vol, 'highpass', 5000, 7000, 0.5, 0.003);
   }
 
+  // 口笛：サインに遅れてかかるビブラートと、音頭の小さなしゃくり上げ・息の音
+  function whistle(dest, t, m, dur, vol) {
+    const f = FREQ[m];
+    const o = osc('sine', f * 0.97, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.05);
+    const lfo = osc('sine', 5.2, t);
+    const lg = ctx.createGain();
+    lg.gain.setValueAtTime(0, t);
+    if (dur > 0.25) {
+      lg.gain.setValueAtTime(0, t + 0.18);
+      lg.gain.linearRampToValueAtTime(f * 0.011, t + Math.min(dur, 0.55));
+    }
+    lfo.connect(lg);
+    lg.connect(o.frequency);
+    const g = ctx.createGain();
+    const rel = Math.min(0.09, dur * 0.3);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.03);
+    g.gain.setValueAtTime(vol, t + Math.max(0.03, dur - rel));
+    g.gain.linearRampToValueAtTime(0, t + dur + 0.02);
+    o.connect(g);
+    g.connect(dest);
+    const end = t + dur + 0.05;
+    o.start(t); lfo.start(t);
+    o.stop(end); lfo.stop(end);
+    done(o, [o, lfo, lg, g]);
+    noise(dest, t, Math.min(0.12, dur), vol * 0.12, 'bandpass', f * 1.5, f * 1.5, 2, 0.02); // 息
+  }
+
+  // アコギ：はじいた弦（ノコギリ波を素早く閉じるフィルタ）を少しずつずらして鳴らす
+  function guitar(dest, t, notes, vol, up) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.7;
+    lp.frequency.setValueAtTime(up ? 2600 : 3200, t);
+    lp.frequency.exponentialRampToValueAtTime(700, t + 0.35);
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    lp.connect(g);
+    g.connect(dest);
+    const list = [lp, g];
+    const n = notes.length;
+    let last = null;
+    for (let i = 0; i < n; i++) {
+      const m = notes[up ? n - 1 - i : i];
+      const tt = t + i * 0.012;
+      const o = osc('sawtooth', FREQ[m], tt);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0, tt);
+      og.gain.linearRampToValueAtTime(1, tt + 0.003);
+      og.gain.exponentialRampToValueAtTime(0.0001, tt + (up ? 0.35 : 0.6));
+      o.connect(og);
+      og.connect(lp);
+      o.start(tt);
+      o.stop(tt + 0.62);
+      list.push(o, og);
+      last = o;
+    }
+    done(last, list);
+  }
+
+  // ウッドベース：三角波とサインのはじく音、すぐ減衰
+  function woodBass(dest, t, m, vol) {
+    const f = FREQ[m];
+    const o1 = osc('triangle', f, t);
+    const o2 = osc('sine', f * 2, t);
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.25;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(vol * 0.35, t + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+    o1.connect(g);
+    o2.connect(g2);
+    g2.connect(g);
+    g.connect(dest);
+    o1.start(t); o2.start(t);
+    o1.stop(t + 0.57); o2.stop(t + 0.57);
+    done(o1, [o1, o2, g2, g]);
+  }
+
+  // ---- プレイ曲（カントリー）の 1 ステップ ----
+  function playCountry(S, rig, step, t, inten) {
+    const c = S.cfg;
+    const ch = rig.ch;
+    const bar = step >> 4;
+    const s = step & 15;
+    if (s & 1) return; // この曲は 8 分音符より細かい伴奏を使わない（主旋律の 16 分は下で扱う）
+    const sd = S.sd;
+    const tag = S.tag[bar];
+    const half = bar * 2 + (s >> 3);
+    const cpc = S.chordPc[half];
+    const third = S.chordThird[half];
+    const isSabi = tag === 'sabi';
+    const isBreak = tag === 'break';
+    const sw = (s & 3) === 2 ? sd * S.swing : 0; // 裏の 8 分を遅らせる
+    const tt = t + sw;
+
+    // 伴奏：ギターとベースの「ブン・チャッ」
+    const gRoot = 43 + ((cpc - 7 + 12) % 12); // G2〜F#3
+    if (s === 4 || s === 12) {
+      guitar(ch.guitar, t, [gRoot, gRoot + 7, gRoot + 12, gRoot + 12 + third, gRoot + 19], c.guitarVol, false);
+    } else if (inten >= c.th_upstrum && (s === 6 || s === 14)) {
+      guitar(ch.guitar, tt, [gRoot + 12, gRoot + 12 + third, gRoot + 19], c.guitarVol * 0.6, true);
+    }
+    if (inten >= c.th_bass) {
+      const bRoot = 31 + ((cpc - 7 + 12) % 12); // G1〜F#2
+      const walk = inten >= c.th_walk;
+      const nextPc = S.chordPc[(half + 1) % (S.bars * 2)];
+      let bm = -1;
+      if (s === 0) bm = bRoot;
+      else if (s === 8) bm = bRoot + 7;
+      else if (walk && s === 4) bm = bRoot + third;
+      else if (walk && s === 12) bm = nextPc !== cpc ? 31 + ((nextPc - 7 + 12) % 12) - 1 : bRoot + 9; // 次の根音へ半音で寄る
+      if (bm >= 0) woodBass(ch.bass, t, bm < 28 ? bm + 12 : bm, c.bassVol);
+    }
+
+    // バンジョー：8 分のゆったりしたロール（イントロと間奏の後半は必ず）
+    const banjoSolo = isBreak && bar % 8 >= 4;
+    if (inten >= c.th_banjo || tag === 'intro' || banjoSolo) {
+      const root = 55 + ((cpc - 7 + 12) % 12); // G3〜F#4
+      const roll = banjoSolo
+        ? [root + 12, root + 7, S.drone, root + 12 + third, root + 7, S.drone, root + 12, root + 19]
+        : [root, root + third + 12, S.drone, root + 7, root + 12, S.drone, root + third + 12, S.drone];
+      const v = c.banjoVol * (banjoSolo ? 1.6 : 1) * (s % 8 === 0 ? 1.15 : 1);
+      banjo(ch.banjo, tt, roll[s >> 1], v);
+    }
+
+    // ブラシ（2・4 拍）と手拍子、高い intensity でシャッフルの刻み
+    if (inten >= c.th_brush) {
+      if (s === 4 || s === 12) noise(ch.drums, t, 0.18, c.brushVol, 'bandpass', 3000, 2200, 0.6, 0.012);
+      else if (inten >= c.th_shuffle) brush(ch.hat, tt, c.brushVol * ((s & 3) === 2 ? 0.6 : 0.4));
+    }
+    if (inten >= c.th_clap && (s === 4 || s === 12) && (isSabi || isBreak)) clap(ch.drums, t, c.clapVol);
+  }
+
+  // 主旋律（16 分の駆け上がりもあるので毎ステップ見る）
+  function countryLead(S, rig, step, t, inten) {
+    const m = S.lead[step];
+    if (!m) return;
+    const c = S.cfg;
+    const ch = rig.ch;
+    const s = step & 15;
+    const bar = step >> 4;
+    const tag = S.tag[bar];
+    const run = S.lead[step - 1] || S.leadLen[step] < 2; // 16 分の連なりはシャッフルしない
+    const tt = t + ((s & 3) === 2 && !run ? S.sd * S.swing : 0);
+    const dur = Math.max(0.07, S.leadLen[step] * S.sd * 0.93);
+    if (tag === 'a') {
+      whistle(ch.whistle, tt, m, dur, c.whistleVol);
+      if (inten >= c.th_octave) fiddle(ch.harm, tt, m - 12, dur, c.leadVol * 0.5);
+    } else {
+      fiddle(ch.fiddle, tt, m, dur, c.leadVol);
+      if (tag === 'sabi' && inten >= c.th_harm) {
+        const cpc = S.chordPc[bar * 2 + (s >> 3)];
+        fiddle(ch.harm, tt, harmBelow(m, S.key, cpc), dur, c.leadVol * 0.5);
+      }
+    }
+  }
+
   // ---- 1 ステップ（16 分音符）ぶんを鳴らす ----
   function playStep(S, rig, step, t, inten) {
+    if (S.style === 'country') {
+      countryLead(S, rig, step, t, inten);
+      playCountry(S, rig, step, t, inten);
+      return;
+    }
     const c = S.cfg;
     const ch = rig.ch;
     const bar = step >> 4;
