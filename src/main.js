@@ -492,6 +492,8 @@ function frame(now) {
     hudT += dt;
   }
   if (game && state !== 'title' && state !== 'loading') {
+    // 時間が止まる画面（ポーズ・強化選択・結果）では画面揺れを止める
+    if (state !== 'play' && game.cam) game.cam.shake = 0;
     ui.updateHud(game);
     renderer.draw(game, sec);
   } else {
