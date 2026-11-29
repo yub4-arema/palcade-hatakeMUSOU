@@ -1800,12 +1800,16 @@ button:focus-visible {
   opacity: 0.45;
   pointer-events: none;
 }
+.res-btns {
+  flex-wrap: wrap;
+}
 .res-btns .btn-big {
-  flex: 1.5 1 0;
+  flex: 1 1 100%;
   font-size: var(--fs-l);
 }
 .res-btns .btn:not(.btn-main) {
   font-size: var(--fs);
+  white-space: nowrap;
 }
 @media (max-width: 380px) {
   .res-btns {
