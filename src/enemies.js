@@ -17,6 +17,7 @@ const farmerFlow = {
   tx: -999,
   ty: -999,
   version: -1,
+  game: null, // どのゲームの計算結果か（もう一度遊んだとき古い結果を使わない）
 };
 
 export function updateFarmerFlow(game) {
@@ -24,7 +25,8 @@ export function updateFarmerFlow(game) {
   const g = game.grid;
   const tx = Math.floor(f.x / TILE);
   const ty = Math.floor(f.y / TILE);
-  if (tx === farmerFlow.tx && ty === farmerFlow.ty && g.version === farmerFlow.version) return;
+  if (game === farmerFlow.game && tx === farmerFlow.tx && ty === farmerFlow.ty && g.version === farmerFlow.version) return;
+  farmerFlow.game = game;
   farmerFlow.tx = tx;
   farmerFlow.ty = ty;
   farmerFlow.version = g.version;
@@ -246,25 +248,42 @@ export function updateSpawns(game, dt) {
 }
 
 // ---- 動き ----
-let sepX = 0;
-let sepY = 0;
-let sepSelf = null;
-function sepCb(o) {
-  if (o === sepSelf || o.dead) return;
-  const dx = sepSelf.x - o.x;
-  const dy = sepSelf.y - o.y;
-  const rr = (sepSelf.r + o.r) * 0.9;
-  const d2 = dx * dx + dy * dy;
-  if (d2 >= rr * rr) return;
-  if (d2 < 0.0001) {
-    sepX += (sepSelf.id % 2 ? 1 : -1) * 0.5;
-    sepY += (sepSelf.id % 3 ? 1 : -1) * 0.5;
-    return;
+// 押し合いの合計。モジュール直下の let に小数を書くと毎回ヒープに確保されるので、型付き配列に置く
+const _sep = new Float64Array(2);
+// hash.forEach + コールバックと同じ順で近くの敵を調べる（関数呼び出しを省くため展開してある）。結果は _sep に足す
+function separate(hash, self) {
+  const r = self.r * 1.8;
+  const c0 = hash._col(self.x - r), c1 = hash._col(self.x + r);
+  const r0 = hash._row(self.y - r), r1 = hash._row(self.y + r);
+  const { head, next, objs, cols } = hash;
+  const sx = self.x, sy = self.y, sr = self.r;
+  let ax = 0;
+  let ay = 0;
+  for (let cy = r0; cy <= r1; cy++) {
+    const base = cy * cols;
+    for (let cx = c0; cx <= c1; cx++) {
+      for (let i = head[base + cx]; i !== -1; i = next[i]) {
+        const o = objs[i];
+        if (o === self || o.dead) continue;
+        const dx = sx - o.x;
+        const dy = sy - o.y;
+        const rr = (sr + o.r) * 0.9;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= rr * rr) continue;
+        if (d2 < 0.0001) {
+          ax += (self.id % 2 ? 1 : -1) * 0.5;
+          ay += (self.id % 3 ? 1 : -1) * 0.5;
+          continue;
+        }
+        const d = Math.sqrt(d2);
+        const w = (rr - d) / rr;
+        ax += (dx / d) * w;
+        ay += (dy / d) * w;
+      }
+    }
   }
-  const d = Math.sqrt(d2);
-  const w = (rr - d) / rr;
-  sepX += (dx / d) * w;
-  sepY += (dy / d) * w;
+  _sep[0] = ax;
+  _sep[1] = ay;
 }
 
 function steer(game, e) {
@@ -281,7 +300,17 @@ function steer(game, e) {
   const fx = f.x - e.x;
   const fy = f.y - e.y;
   if (fx * fx + fy * fy < aggro * aggro && f.hp > 0) {
-    if (farmerDir(game, e, _dir)) {
+    if (def.breaker) {
+      // 壁を壊す役は、農家を追うときも回り込まず、前の壁をかじってまっすぐ進む
+      _dir.x = fx;
+      _dir.y = fy;
+      if (normalize(_dir)) {
+        e.dx = _dir.x;
+        e.dy = _dir.y;
+        e.attackWalls = true;
+        return;
+      }
+    } else if (farmerDir(game, e, _dir)) {
       e.dx = _dir.x;
       e.dy = _dir.y;
       return;
@@ -334,24 +363,37 @@ function steer(game, e) {
 }
 
 // 進行方向の先にある solid の設置物（かじる相手）
+// 円が 2 マスにまたがっているとき（マスの境目を歩いている）も、当たっている側の壁を拾う。
+function pickSolid(g, tx, ty, best, bd, ex, ey) {
+  const s = g.structAt(tx, ty);
+  if (!s || !s.solid) return best;
+  const dx = s.x - ex;
+  const dy = s.y - ey;
+  const d = dx * dx + dy * dy;
+  return d < bd.v ? ((bd.v = d), s) : best;
+}
+const _bd = { v: 0 };
 function blockingStruct(game, e) {
   const g = game.grid;
   const sx = e.dx > 0.2 ? 1 : e.dx < -0.2 ? -1 : 0;
   const sy = e.dy > 0.2 ? 1 : e.dy < -0.2 ? -1 : 0;
   const reach = e.wallR + 2;
-  const tx = Math.floor(e.x / TILE);
-  const ty = Math.floor(e.y / TILE);
+  const half = e.wallR - 0.5;
+  const tx0 = Math.floor((e.x - half) / TILE);
+  const tx1 = Math.floor((e.x + half) / TILE);
+  const ty0 = Math.floor((e.y - half) / TILE);
+  const ty1 = Math.floor((e.y + half) / TILE);
   let s = null;
+  _bd.v = Infinity;
   if (sx !== 0) {
     const t2 = Math.floor((e.x + sx * reach) / TILE);
-    s = g.structAt(t2, ty);
-    if (s && s.solid) return s;
+    for (let ty = ty0; ty <= ty1; ty++) s = pickSolid(g, t2, ty, s, _bd, e.x, e.y);
   }
   if (sy !== 0) {
     const t2 = Math.floor((e.y + sy * reach) / TILE);
-    s = g.structAt(tx, t2);
-    if (s && s.solid) return s;
+    for (let tx = tx0; tx <= tx1; tx++) s = pickSolid(g, tx, t2, s, _bd, e.x, e.y);
   }
+  if (s) return s;
   if (sx !== 0 && sy !== 0) {
     s = g.structAt(Math.floor((e.x + sx * reach) / TILE), Math.floor((e.y + sy * reach) / TILE));
     if (s && s.solid) return s;
@@ -380,12 +422,9 @@ export function updateEnemies(game, dt) {
     }
     e.animT += dt * (e.def.animSpeed || 6) * (spd > 0 ? 1 : 0);
     // 近くの敵とぶつからないよう押し合う
-    sepX = 0;
-    sepY = 0;
-    sepSelf = e;
-    hash.forEach(e.x, e.y, e.r * 1.8, sepCb);
-    let vx = e.dx * spd + sepX * spd * 0.8 + e.kx;
-    let vy = e.dy * spd + sepY * spd * 0.8 + e.ky;
+    separate(hash, e);
+    let vx = e.dx * spd + _sep[0] * spd * 0.8 + e.kx;
+    let vy = e.dy * spd + _sep[1] * spd * 0.8 + e.ky;
     // 押し返しの減衰
     const decay = Math.exp(-7 * dt);
     e.kx *= decay;

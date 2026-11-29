@@ -58,16 +58,35 @@ export class Grid {
 
     // ダイクストラの作業領域（使い回す）
     this._done = new Uint8Array(n);
+    // 距離の整数部ごとの「バケット」（連結リスト）。ヒープの代わり（_flow を参照）
     const cap = n * 9 + 64;
-    this._hk = new Float32Array(cap); // ヒープのキー
-    this._hv = new Int32Array(cap); // ヒープの値（マス番号）
-    this._hn = 0;
+    this._qv = new Int32Array(cap); // 待ち行列の値（マス番号）
+    this._qn = new Int32Array(cap); // 同じバケットの次の要素
+    this._bhead = new Int32Array(Math.ceil(n * BREAK_COST * SQRT2) + 8).fill(-1);
+    this._off = new Int32Array(8);
+    this._cornerX = new Int32Array(8);
+    this._cornerY = new Int32Array(8);
+    for (let k = 0; k < 8; k++) {
+      this._off[k] = DY[k] * MAP_W + DX[k];
+      this._cornerX[k] = DX[k]; // u の横隣（角抜けの 1 つ目）
+      this._cornerY[k] = DY[k] * MAP_W; // u の縦隣（角抜けの 2 つ目）
+    }
 
     // 通路寄せの向き決めで使う（タイブレーク用の畑の中心・マス単位）
     this._fcx = FIELD.x0 + FIELD.w / 2;
     this._fcy = FIELD.y0 + FIELD.h / 2;
+    // 同じ距離の道が並ぶときの決め手（畑の中心への距離 × 0.002）を、マスごとに先に計算しておく
+    this._tie = new Float64Array(n);
+    for (let ty = 0; ty < MAP_H; ty++) {
+      for (let tx = 0; tx < MAP_W; tx++) {
+        const ex = tx + 0.5 - this._fcx, ey = ty + 0.5 - this._fcy;
+        this._tie[ty * MAP_W + tx] = 0.002 * Math.sqrt(ex * ex + ey * ey);
+      }
+    }
 
-    this.updateFlow();
+    this._bPending = false;
+    this._bWait = 0;
+    this.flushFlow();
   }
 
   // ---- マスの問い合わせ ----
@@ -123,13 +142,39 @@ export class Grid {
   }
 
   // ---- 流れ場 ----
-  // dirty のときだけ A と B を計算し直す。計算したら true
+  // dirty のときだけ計算し直す。計算したら true。
+  // 1 フレームの重さをならすため、設置物が変わったフレームは A だけ計算し、B は次のフレームに回す
+  // （B は「囲まれたとき・壊す役」しか使わない。1 フレーム古くても動きは変わらない）。
+  // 変わり続けて B が後回しのまま 2 フレームたまったら、A と一緒に計算する。
   updateFlow() {
-    if (!this.dirty) return false;
+    if (this.dirty) {
+      this.dirty = false;
+      this._flow(this.distAArr, false);
+      if (this._bPending && ++this._bWait >= 2) this._flowB();
+      else if (!this._bPending) {
+        this._bPending = true;
+        this._bWait = 0;
+      }
+      return true;
+    }
+    if (this._bPending) {
+      this._flowB();
+      return true;
+    }
+    return false;
+  }
+
+  // A と B をその場で両方計算する（初期化用）
+  flushFlow() {
     this.dirty = false;
     this._flow(this.distAArr, false);
+    this._flowB();
+  }
+
+  _flowB() {
+    this._bPending = false;
+    this._bWait = 0;
     this._flow(this.distBArr, true);
-    return true;
   }
 
   distA(tx, ty) {
@@ -142,80 +187,68 @@ export class Grid {
     return this.distBArr[ty * MAP_W + tx];
   }
 
-  // ヒープ（最小）
-  _push(key, v) {
-    const hk = this._hk, hv = this._hv;
-    let i = this._hn++;
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (hk[p] <= key) break;
-      hk[i] = hk[p];
-      hv[i] = hv[p];
-      i = p;
-    }
-    hk[i] = key;
-    hv[i] = v;
-  }
-
-  // 最小の値を取り出す（キーは this._popKey に）
-  _pop() {
-    const hk = this._hk, hv = this._hv;
-    const top = hv[0];
-    this._popKey = hk[0];
-    const n = --this._hn;
-    if (n > 0) {
-      const key = hk[n], v = hv[n];
-      let i = 0;
-      for (;;) {
-        let c = 2 * i + 1;
-        if (c >= n) break;
-        if (c + 1 < n && hk[c + 1] < hk[c]) c++;
-        if (hk[c] >= key) break;
-        hk[i] = hk[c];
-        hv[i] = hv[c];
-        i = c;
-      }
-      hk[i] = key;
-      hv[i] = v;
-    }
-    return top;
-  }
-
+  // バケット式のダイクストラ（Dial 法）。辺の重さは最小で 1 なので、距離の整数部が b のマスを広げても
+  // 整数部が b のマスの距離は変わらない（広げた先は必ず b+1 以上）。だから b のバケットの中は順番を気にせず、
+  // b = 0, 1, 2, … と順に処理すればよい。ヒープより速く、出る距離は同じ。
   _flow(dist, breakable) {
     const W = MAP_W, H = MAP_H;
-    const { forest, solid, block, field, _done: done } = this;
+    const { forest, solid, block, field, _done: done, _qv: qv, _qn: qn, _bhead: bhead } = this;
     dist.fill(Infinity);
     done.fill(0);
-    this._hn = 0;
+    let qc = 0; // 使った要素の数
+    let maxB = 0; // 要素が入っている最大のバケット
 
     // 畑のマスが距離 0。A は solid の畑マスを通れないので種にしない。B は solid も種にする（無視）
     for (let i = 0, n = W * H; i < n; i++) {
       if (field[i] && (breakable || !solid[i])) {
         dist[i] = 0;
-        this._push(0, i);
+        qv[qc] = i;
+        qn[qc] = bhead[0];
+        bhead[0] = qc++;
       }
     }
 
-    let reachedOutside = false;
-    while (this._hn > 0) {
-      const u = this._pop();
-      if (done[u]) continue;
-      done[u] = 1;
-      const du = dist[u];
-      const ux = u % W, uy = (u - ux) / W;
-      if (!breakable && !field[u]) reachedOutside = true;
+    // 近傍 8 方向のマス番号の差（DX / DY と同じ並び）と、角抜けを調べる 2 マスの差
+    const off = this._off;
+    const cornerX = this._cornerX;
+    const cornerY = this._cornerY;
+    // 森（外周）は入れないので、取り出したマスの隣は必ず盤の中（FOREST >= 1 のとき）
+    const edgeCheck = FOREST < 1;
 
-      for (let k = 0; k < 8; k++) {
-        const vx = ux + DX[k], vy = uy + DY[k];
-        if (vx < 0 || vy < 0 || vx >= W || vy >= H) continue;
-        const v = vy * W + vx;
-        if (done[v] || forest[v]) continue;
-        if (!breakable && solid[v]) continue;
-        if (k >= 4 && (block[uy * W + vx] || block[vy * W + ux])) continue; // 角抜けなし
-        const nd = du + LEN[k] * (breakable && solid[v] ? BREAK_COST : 1);
-        if (nd < dist[v]) {
-          dist[v] = nd;
-          this._push(dist[v], v);
+    let reachedOutside = false;
+    for (let b = 0; b <= maxB; b++) {
+      let qi = bhead[b];
+      bhead[b] = -1;
+      while (qi !== -1) {
+        const u = qv[qi];
+        qi = qn[qi];
+        if (done[u]) continue;
+        done[u] = 1;
+        const du = dist[u];
+        if (!breakable && !field[u]) reachedOutside = true;
+        let ux = 0, uy = 0;
+        if (edgeCheck) {
+          ux = u % W;
+          uy = (u - ux) / W;
+        }
+        for (let k = 0; k < 8; k++) {
+          if (edgeCheck) {
+            const vx = ux + DX[k], vy = uy + DY[k];
+            if (vx < 0 || vy < 0 || vx >= W || vy >= H) continue;
+          }
+          const v = u + off[k];
+          if (done[v] || forest[v]) continue;
+          if (!breakable && solid[v]) continue;
+          if (k >= 4 && (block[u + cornerX[k]] || block[u + cornerY[k]])) continue; // 角抜けなし
+          const nd = du + LEN[k] * (breakable && solid[v] ? BREAK_COST : 1);
+          if (nd < dist[v]) {
+            dist[v] = nd;
+            const nb = Math.floor(dist[v]);
+            qv[qc] = v;
+            qn[qc] = bhead[nb];
+            bhead[nb] = qc++;
+            if (nb > maxB) maxB = nb;
+          }
         }
       }
     }
@@ -244,7 +277,7 @@ export class Grid {
 
     const block = this.block;
     const wt = breakable && this.solid[t] ? BREAK_COST : 1;
-    const fcx = this._fcx, fcy = this._fcy;
+    const tie = this._tie;
     let bestK = -1;
     let bestScore = Infinity;
     for (let k = 0; k < 8; k++) {
@@ -254,8 +287,7 @@ export class Grid {
       if (dn === Infinity) continue;
       if (k >= 4 && (block[ty * W + nx] || block[ny * W + tx])) continue; // 角を斜めに切らない
       // 同じ距離の道が並ぶとき、畑の中心へ近いほうを選ぶ（まっすぐな道になる）
-      const ex = nx + 0.5 - fcx, ey = ny + 0.5 - fcy;
-      const score = dn + LEN[k] * wt + 0.002 * Math.sqrt(ex * ex + ey * ey);
+      const score = dn + LEN[k] * wt + tie[ny * W + nx];
       if (score < bestScore) {
         bestScore = score;
         bestK = k;
@@ -338,6 +370,29 @@ export class Grid {
   moveCircle(x, y, dx, dy, r, out) {
     let hitX = false, hitY = false;
     const big = Math.max(Math.abs(dx), Math.abs(dy));
+    // 速い道：動かす範囲（円が通る四角）に森・設置物のマスが 1 つもなければ、押し戻しは起きない
+    if (big <= 6) {
+      const block = this.block;
+      const tx0 = Math.floor((Math.min(x, x + dx) - r) / TILE), tx1 = Math.floor((Math.max(x, x + dx) + r) / TILE);
+      const ty0 = Math.floor((Math.min(y, y + dy) - r) / TILE), ty1 = Math.floor((Math.max(y, y + dy) + r) / TILE);
+      let clear = tx0 >= 0 && ty0 >= 0 && tx1 < MAP_W && ty1 < MAP_H;
+      for (let ty = ty0; clear && ty <= ty1; ty++) {
+        const row = ty * MAP_W;
+        for (let tx = tx0; tx <= tx1; tx++) {
+          if (block[row + tx]) {
+            clear = false;
+            break;
+          }
+        }
+      }
+      if (clear) {
+        out.x = x + dx;
+        out.y = y + dy;
+        out.hitX = false;
+        out.hitY = false;
+        return out;
+      }
+    }
     // すり抜け防止: 1 回の移動を 6 ドット以下に分ける（ふつうは 1 回）
     const steps = big > 6 ? Math.ceil(big / 6) : 1;
     const sx = dx / steps, sy = dy / steps;

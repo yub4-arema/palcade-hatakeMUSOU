@@ -964,7 +964,7 @@ export function createUI({ text, sprites, handlers, root }) {
       b.el.className = 'banner px banner-' + key.slice(key.indexOf('.') + 1).replace(/_/g, '-');
       b.el.textContent = text.t(key, params || undefined);
       b.el.hidden = false;
-      toasts.insertBefore(b.el, toasts.firstChild === b.el ? null : toasts.firstChild); // 新しい知らせを上に
+      toasts.insertBefore(b.el, toasts.firstChild); // 新しい知らせを上に
       restartAnim(b.el, 'in');
     },
     hint(key, params) {

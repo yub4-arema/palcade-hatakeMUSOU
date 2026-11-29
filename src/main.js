@@ -37,6 +37,7 @@ text.onChange((l) => {
 });
 
 const debugOn = palcade.preview === true && new URLSearchParams(location.search).get('debug') === '1';
+const debugSpeed = debugOn ? Math.max(1, Math.min(8, Number(new URLSearchParams(location.search).get('speed')) || 1)) : 1;
 
 // ---- 画面・部品 ----
 const canvas = document.getElementById('game');
@@ -365,7 +366,7 @@ function frame(now) {
       funnel.moved = true;
       analytics.logOnboardingFunnelStep(3, 'Moved');
     }
-    updateGame(game, dt, mv, input.placeHeld);
+    for (let k = 0; k < debugSpeed && !game.over; k++) updateGame(game, dt, mv, input.placeHeld);
     audio.setIntensity(Math.min(1, game.t / 900));
     if (game.pendingLevelUps > 0 && !game.over) {
       processEvents();

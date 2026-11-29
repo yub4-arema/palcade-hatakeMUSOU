@@ -260,7 +260,7 @@ function computeTarget(game) {
   } else if (g.structAt(tx, ty)) {
     ok = false;
     reason = 'blocked';
-  } else if (def.solid && overlapsCircleTile(f.x, f.y, f.r, tx, ty)) {
+  } else if (def.solid && Math.floor(f.x / TILE) === tx && Math.floor(f.y / TILE) === ty) {
     ok = false;
     reason = 'blocked';
   } else if (def.solid && enemyOnTile(game, tx, ty)) {
@@ -278,25 +278,13 @@ function computeTarget(game) {
   pt.reason = reason;
 }
 
-function overlapsCircleTile(cx, cy, r, tx, ty) {
-  const x0 = tx * TILE;
-  const y0 = ty * TILE;
-  const nx = Math.max(x0, Math.min(cx, x0 + TILE));
-  const ny = Math.max(y0, Math.min(cy, y0 + TILE));
-  const dx = cx - nx;
-  const dy = cy - ny;
-  return dx * dx + dy * dy < r * r;
-}
-
-let _tileGame = null;
 let _tileHit = false;
 let _tileX = 0;
 let _tileY = 0;
 function tileEnemyCb(e) {
-  if (!e.dead && overlapsCircleTile(e.x, e.y, e.wallR, _tileX, _tileY)) _tileHit = true;
+  if (!e.dead && Math.floor(e.x / TILE) === _tileX && Math.floor(e.y / TILE) === _tileY) _tileHit = true;
 }
 function enemyOnTile(game, tx, ty) {
-  _tileGame = game;
   _tileHit = false;
   _tileX = tx;
   _tileY = ty;
@@ -571,6 +559,25 @@ function dropGems(game, x, y, xp) {
       game.gems.push({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, v: gdef.v, sprite: gdef.sprite, t: 0, magnet: false });
     }
   }
+  // 粒が上限で出せなかった分は、いちばん近い粒にまとめる（経験値を捨てない）
+  if (rest > 0 && game.gems.length > 0) {
+    let best = game.gems[0];
+    let bd = Infinity;
+    for (const q of game.gems) {
+      const d = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y);
+      if (d < bd) {
+        bd = d;
+        best = q;
+      }
+    }
+    best.v += rest;
+    for (const gdef of C.GEMS) {
+      if (best.v >= gdef.v) {
+        best.sprite = gdef.sprite;
+        break;
+      }
+    }
+  }
 }
 
 function cleanupEnemies(game) {
@@ -693,6 +700,16 @@ function updateParticles(game, dt) {
 // ---- デバッグ（?debug=1、プレビューのときだけ） ----
 export function debugAdvance(game, sec) {
   game.t += sec;
+  // 過ぎた波・ボス・登場のお知らせは飛ばす（一度にまとめて湧いたり、バナーが重なったりしないように）
+  const S = C.SPAWN;
+  const sp = game.spawn;
+  const t = game.t;
+  sp.wave = Math.max(sp.wave, Math.max(0, Math.ceil((t - S.waveFirst) / S.waveEvery)));
+  sp.boss = Math.max(sp.boss, Math.max(0, Math.ceil((t - S.bossFirst) / S.bossEvery)));
+  for (const k in C.ENEMIES) {
+    const d = C.ENEMIES[k];
+    if (d.weight > 0 && d.from > 0 && t >= d.from) sp.announced[k] = true;
+  }
 }
 export function debugXp(game, n) {
   game.xp += n;
