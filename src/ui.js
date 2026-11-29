@@ -533,8 +533,8 @@ export function createUI({ text, sprites, handlers, root }) {
   const CONTROL_ROWS = [
     [['WASD', '← ↑ ↓ →'], 'controls.move'],
     [['Q', 'E'], 'controls.select'],
-    [['Space'], 'controls.place'],
-    [['X'], 'controls.remove'],
+    [['key.click', 'Space'], 'controls.place'],
+    [['key.rclick', 'X'], 'controls.remove'],
     [['Esc', 'P'], 'controls.pause'],
     [['M'], 'controls.mute'],
     [['1', '2', '3'], 'controls.pick'],
@@ -542,7 +542,10 @@ export function createUI({ text, sprites, handlers, root }) {
   for (const [keys, label] of CONTROL_ROWS) {
     const li = el('li', '', ctrlKb);
     const k = el('span', 'keys', li);
-    for (let i = 0; i < keys.length; i++) el('kbd', 'keycap', k, keys[i]);
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i].startsWith('key.')) bindText(el('kbd', 'keycap', k), keys[i]);
+      else el('kbd', 'keycap', k, keys[i]);
+    }
     bindText(el('span', 'ctrl-label', li), label);
   }
   const ctrlTouch = el('ul', 'controls ctrl-touch', pauseMain);

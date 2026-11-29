@@ -67,6 +67,8 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
     buildList: [],
     selected: 0,
     placeTarget: null,
+    // 置く場所の狙い（ワールドのドット座標）。on=false なら未選択
+    aim: { on: false, x: 0, y: 0 },
     weapons: {},
     buildingLv: {},
     farmerLv: { speed: 0, magnet: 0, vigor: 0 },
@@ -250,13 +252,41 @@ export function selectBuildIndex(game, i) {
 function computeTarget(game) {
   const f = game.farmer;
   const type = game.buildList[game.selected];
-  const tx = Math.floor(f.x / TILE) + f.face.x;
-  const ty = Math.floor(f.y / TILE) + f.face.y;
+  const aim = game.aim;
+  const fx = Math.floor(f.x / TILE);
+  const fy = Math.floor(f.y / TILE);
+  let tx = fx;
+  let ty = fy;
+  let none = !aim.on;
+  if (!none) {
+    // カーソル（タップ）のマス。農家から PLACE_RANGE マスより遠いときは、その方向で範囲の縁に寄せる
+    let dx = Math.floor(aim.x / TILE) - fx;
+    let dy = Math.floor(aim.y / TILE) - fy;
+    const R = C.PLACE_RANGE;
+    const l = Math.hypot(dx, dy);
+    if (l > R) {
+      let k = R / l;
+      let nx = Math.round(dx * k);
+      let ny = Math.round(dy * k);
+      while (Math.hypot(nx, ny) > R + 1e-6) {
+        k *= 0.95;
+        nx = Math.round(dx * k);
+        ny = Math.round(dy * k);
+      }
+      dx = nx;
+      dy = ny;
+    }
+    tx = fx + dx;
+    ty = fy + dy;
+  }
   const g = game.grid;
   let ok = true;
   let reason = null;
   const def = C.BUILDINGS[type];
-  if (!g.inBounds(tx, ty) || g.isForest(tx, ty)) {
+  if (none) {
+    ok = false;
+    reason = 'none';
+  } else if (!g.inBounds(tx, ty) || g.isForest(tx, ty)) {
     ok = false;
     reason = 'forest';
   } else if (g.structAt(tx, ty)) {
@@ -272,7 +302,10 @@ function computeTarget(game) {
     ok = false;
     reason = 'cost';
   }
-  const pt = game.placeTarget || (game.placeTarget = { tx, ty, type, ok, reason });
+  const pt = game.placeTarget || (game.placeTarget = { tx, ty, type, ok, reason, none, fx, fy });
+  pt.none = none;
+  pt.fx = fx;
+  pt.fy = fy;
   pt.tx = tx;
   pt.ty = ty;
   pt.type = type;
@@ -341,7 +374,7 @@ export function placeStructure(game) {
 export function removeFacing(game) {
   if (game.over) return false;
   computeTarget(game);
-  const s = game.grid.structAt(game.placeTarget.tx, game.placeTarget.ty);
+  const s = game.placeTarget.none ? null : game.grid.structAt(game.placeTarget.tx, game.placeTarget.ty);
   if (!s) {
     game.sfx('place_fail');
     return false;

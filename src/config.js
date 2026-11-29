@@ -10,6 +10,7 @@ export const FIELD_CX = (FIELD.x0 + FIELD.w / 2) * TILE; // 畑の中心（ド�
 export const FIELD_CY = (FIELD.y0 + FIELD.h / 2) * TILE;
 
 export const VIEW_BASE = 270; // 画面の短い辺を何ドット相当で描くか
+export const PLACE_RANGE = 3; // 置ける範囲：農家のいるマスから何マス以内（カーソルが外なら縁に寄せる）
 
 export const START = { cost: 16, buildings: ['scarecrow', 'wood_fence'], weapons: ['hoe'] };
 export const MAX_LEVEL = 5; // 武器・設置物・強化の最大レベル
