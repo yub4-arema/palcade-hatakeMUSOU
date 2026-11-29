@@ -32,8 +32,15 @@ analytics.logOnboardingFunnelStep(1, 'Loaded');
 const prefs = (await save.get('prefs')) || {};
 const rankBestSaved = (await save.get('rankBest')) || null;
 let rankBest = rankBestSaved && typeof rankBestSaved.time === 'number' ? rankBestSaved.time : null;
-const bestSaved = (await save.get('best')) || null;
-let best = bestSaved && typeof bestSaved.time === 'number' ? bestSaved.time : null;
+// 自己ベスト：難易度ごと（ふつうは従来の 'best' キーのまま）
+const BEST_KEY = { easy: 'bestEasy', normal: 'best', hard: 'bestHard' };
+const bests = {};
+for (const d of C.DIFFICULTIES) {
+  const v = await save.get(BEST_KEY[d]);
+  bests[d] = v && typeof v.time === 'number' ? v.time : null;
+}
+let diff = C.DIFFICULTIES.includes(prefs.difficulty) ? prefs.difficulty : 'normal';
+let best = bests[diff]; // いま選んでいる難易度（ふつうのモード）の自己ベスト
 const text = await palcade.i18n.create({ messages: MESSAGES, ...(prefs.locale ? { locale: prefs.locale } : {}) });
 document.documentElement.lang = text.locale;
 text.onChange((l) => {
@@ -59,6 +66,13 @@ let playStartedAt = 0;
 const funnel = { moved: false, placed: false, levelup: false, result: false };
 
 const handlers = {
+  onDifficulty: (d) => {
+    diff = d;
+    best = bests[d];
+    prefs.difficulty = d;
+    save.set('prefs', prefs);
+    ui.setDifficulty(d, best);
+  },
   onStart: () => startPlay('normal'),
   onStartRanking: () => startPlay('ranking'),
   onRetry: () => startPlay(mode),
@@ -153,7 +167,7 @@ function toTitle() {
   input.enabled = false;
   ui.hideResult();
   ui.hidePlay();
-  ui.showTitle(best);
+  ui.showTitle(best, diff);
   audio.music('title');
   blurFocus();
 }
@@ -168,7 +182,7 @@ async function startPlay(m = 'normal') {
     ui.hideBoard();
     mode = m === 'ranking' ? 'ranking' : 'normal';
     const seed = debugOn ? 12345 : mode === 'ranking' ? C.RANKING_SEED : (Math.random() * 4294967296) >>> 0;
-    game = createGame({ debug: debugOn, seed });
+    game = createGame({ debug: debugOn, seed, difficulty: mode === 'ranking' ? 'normal' : diff });
     playStartedAt = performance.now();
     game.onSfx = (n, o) => audio.sfx(n, o);
     funnel.moved = funnel.placed = funnel.levelup = false;
@@ -317,7 +331,8 @@ async function finishGame() {
       isBest = best !== null || time > 0;
       best = time;
       shownBest = best;
-      save.set('best', { time });
+      bests[diff] = time;
+      save.set(BEST_KEY[diff], { time });
     }
   }
   audio.music(null);
@@ -488,7 +503,7 @@ window.addEventListener('resize', () => renderer.resize());
 // ---- 起動 ----
 renderer.resize();
 state = 'title';
-ui.showTitle(best);
+ui.showTitle(best, diff);
 ui.setLoading(0);
 requestAnimationFrame(frame);
 

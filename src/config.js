@@ -79,16 +79,26 @@ export const ENEMIES = {
 };
 
 // 敵の体力・数
-export function hpMul(t) {
-  const m = 1 + t / 360 + (t > 180 ? (t - 180) / 480 : 0);
-  return t > 600 ? m + Math.pow((t - 600) / 165, 1.45) : m;
+// 難易度（ひとり用）。中が基準。pace は時間の進み方（敵の増え方・強くなり方の曲線を前後にずらす）
+export const DIFFICULTIES = ['easy', 'normal', 'hard'];
+export const DIFFICULTY = {
+  easy: { pace: 0.85, hp: 0.75, rate: 0.7, wave: 0.7, boss: 0.8 },
+  normal: { pace: 1, hp: 1, rate: 1, wave: 1, boss: 1 },
+  hard: { pace: 1.2, hp: 1.35, rate: 1.4, wave: 1.35, boss: 1.3 },
+};
+export function hpMul(t, D = DIFFICULTY.normal) {
+  const u = t * D.pace;
+  const m = 1 + u / 360 + (u > 180 ? (u - 180) / 480 : 0);
+  const base = u > 600 ? m + Math.pow((u - 600) / 165, 1.45) : m;
+  return 1 + (base - 1) * D.hp;
 }
-export function spawnRate(t) {
+export function spawnRate(t, D = DIFFICULTY.normal) {
   // 序盤はゆるやかに始めて、中盤〜10分以降にしっかり増える
-  const base = 0.22 + t * 0.0042;
-  const early = t < 90 ? 0.65 + (t / 90) * 0.35 : 1;
+  const u = t * D.pace;
+  const base = 0.22 + u * 0.0042;
+  const early = u < 90 ? 0.65 + (u / 90) * 0.35 : 1;
   const rate = base * early;
-  return (t > 600 ? rate + (t - 600) * 0.007 : rate) * ENEMY_COUNT_MUL;
+  return (u > 600 ? rate + (u - 600) * 0.007 : rate) * ENEMY_COUNT_MUL * D.rate;
 }
 export const SPAWN = {
   firstAt: 5, // 最初のイノシシ
@@ -97,10 +107,10 @@ export const SPAWN = {
   ringTurn: 0.08, // 湧く角度が回る速さ（ラジアン/秒）
   waveFirst: 75,
   waveEvery: 90, // 大群の波
-  waveCount: (k) => Math.round((7 + k * 5) * ENEMY_COUNT_MUL),
+  waveCount: (k, D = DIFFICULTY.normal) => Math.round((7 + k * 5) * ENEMY_COUNT_MUL * D.wave),
   bossFirst: 300,
   bossEvery: 300, // 波(75+90k)と重ならない時刻（300k）
-  bossHp: (k) => 1 + k * 0.6,
+  bossHp: (k, D = DIFFICULTY.normal) => (1 + k * 0.6) * D.boss,
 };
 
 // ---- 農家の武器（Lv1〜5。配列の添字 = Lv-1） ----

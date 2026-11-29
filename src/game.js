@@ -20,10 +20,11 @@ function mulberry32(a) {
   };
 }
 
-export function createGame({ debug = false, seed = 12345 } = {}) {
+export function createGame({ debug = false, seed = 12345, difficulty = 'normal' } = {}) {
   const rand = mulberry32(seed >>> 0);
   const game = {
     t: 0,
+    diff: C.DIFFICULTY[difficulty] || C.DIFFICULTY.normal,
     frame: 0,
     over: false,
     gaveUp: false,

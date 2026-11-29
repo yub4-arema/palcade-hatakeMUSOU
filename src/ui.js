@@ -130,6 +130,21 @@ export function createUI({ text, sprites, handlers, root }) {
     if (bestText.textContent !== s) bestText.textContent = s;
     bestIcon.style.visibility = titleBest === null ? 'hidden' : 'visible';
   });
+  const diffRow = el('div', 'lang-row diff-row', titleBody);
+  const diffBtns = [];
+  for (const d of ['easy', 'normal', 'hard']) {
+    const b = menuButton(diffRow, 'btn btn-lang', () => h.onDifficulty && h.onDifficulty(d));
+    bindText(b, 'diff.' + d);
+    diffBtns.push({ b, d });
+  }
+  let titleDiff = 'normal';
+  bind(() => {
+    for (const x of diffBtns) {
+      const on = titleDiff === x.d;
+      x.b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      x.b.classList.toggle('on', on);
+    }
+  });
   const titleLang = langRow(titleBody);
   const startArea = el('div', 'start-area', titleBody);
   const loadWrap = el('div', 'loading', startArea);
@@ -770,8 +785,14 @@ export function createUI({ text, sprites, handlers, root }) {
       boardBtn.disabled = false;
     },
 
-    showTitle(best) {
+    setDifficulty(d, best) {
+      titleDiff = d;
       titleBest = typeof best === 'number' ? best : null;
+      for (const f of binds) f();
+    },
+    showTitle(best, diff) {
+      titleBest = typeof best === 'number' ? best : null;
+      if (diff) titleDiff = diff;
       for (const f of binds) f();
       releaseTouch();
       hudOn = false;

@@ -204,7 +204,7 @@ const _sp = { x: 0, y: 0 };
 function spawnOne(game, type, ang, spread) {
   if (game.enemies.length >= C.MAX_ENEMIES) return null;
   spawnPoint(game, ang + (game.rand() - 0.5) * spread, _sp);
-  return makeEnemy(game, type, _sp.x + (game.rand() - 0.5) * 10, _sp.y + (game.rand() - 0.5) * 10, C.hpMul(game.t));
+  return makeEnemy(game, type, _sp.x + (game.rand() - 0.5) * 10, _sp.y + (game.rand() - 0.5) * 10, C.hpMul(game.t, game.diff));
 }
 
 export function updateSpawns(game, dt) {
@@ -227,7 +227,7 @@ export function updateSpawns(game, dt) {
   }
   sp.angle += S.ringTurn * dt;
   // ふだんの湧き
-  sp.acc += C.spawnRate(t) * dt;
+  sp.acc += C.spawnRate(t, game.diff) * dt;
   while (sp.acc >= 1) {
     sp.acc -= 1;
     const a = sp.angle + (game.rand() - 0.5) * 2.4;
@@ -235,7 +235,7 @@ export function updateSpawns(game, dt) {
   }
   // 大群の波
   if (t >= S.waveFirst + sp.wave * S.waveEvery) {
-    const n = S.waveCount(sp.wave);
+    const n = S.waveCount(sp.wave, game.diff);
     const a = game.rand() * 6.283;
     for (let i = 0; i < n; i++) spawnOne(game, pickType(game), a, 0.7);
     sp.wave++;
@@ -246,7 +246,7 @@ export function updateSpawns(game, dt) {
     const a = game.rand() * 6.283;
     spawnPoint(game, a, _sp);
     const k = sp.boss;
-    makeEnemy(game, 'boss_boar', _sp.x, _sp.y, C.hpMul(t) * S.bossHp(k));
+    makeEnemy(game, 'boss_boar', _sp.x, _sp.y, C.hpMul(t, game.diff) * S.bossHp(k, game.diff));
     sp.boss++;
     game.events.push({ type: 'boss', n: sp.boss });
   }
