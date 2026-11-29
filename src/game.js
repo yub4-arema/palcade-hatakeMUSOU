@@ -1,6 +1,7 @@
 // 1回のプレイの状態と更新
 import * as C from './config.js';
 import { Grid } from './grid.js';
+import { stat } from './stats.js';
 import { SpatialHash } from './spatial.js';
 import { initArsenal, initStructure, updateArsenal } from './arsenal.js';
 import { updateSpawns, updateEnemies, updateContact, updateFarmerFlow, makeEnemy } from './enemies.js';
@@ -218,7 +219,7 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
   game.refreshStructureHp = () => {
     for (const s of game.structures) {
       const lv = game.buildingLv[s.type] || 1;
-      const nm = C.BUILDINGS[s.type].hp[lv - 1];
+      const nm = stat(game, 'building', s.type, 'hp');
       if (nm !== s.maxHp) {
         s.hp += nm - s.maxHp;
         s.maxHp = nm;
@@ -337,8 +338,8 @@ export function createStructure(game, type, tx, ty) {
     ty,
     x: (tx + 0.5) * TILE,
     y: (ty + 0.5) * TILE,
-    hp: def.hp[lv - 1],
-    maxHp: def.hp[lv - 1],
+    hp: stat(game, 'building', type, 'hp'),
+    maxHp: stat(game, 'building', type, 'hp'),
     solid: !!def.solid,
     cd: 0,
     anim: 0,

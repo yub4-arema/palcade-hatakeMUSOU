@@ -13,7 +13,19 @@ export const VIEW_BASE = 270; // 画面の短い辺を何ドット相当で描�
 export const PLACE_RANGE = 3; // 置ける範囲：農家のいるマスから何マス以内（カーソルが外なら縁に寄せる）
 
 export const START = { cost: 16, buildings: ['scarecrow', 'wood_fence'], weapons: ['hoe'] };
-export const MAX_LEVEL = 5; // 武器・設置物・強化の最大レベル
+export const MAX_LEVEL = 5; // 武器・設置物・強化の最大レベル（第2段階の手順2で上限なしに変える）
+export const TABLE_LEVELS = 5; // 配列の表の段数（Lv1〜5）
+export const EVO_LEVEL = 6; // Lv6 = 進化
+// 項目の種類（stats.js が進化・Lv7 以降・全体の強化のかけ方を決める）
+export const FIELD_KIND = {
+  dmg: 'power', beeDmg: 'power', dps: 'power',
+  r: 'area', range: 'area', length: 'area',
+  cd: 'interval', interval: 'interval', spawnEvery: 'interval',
+  rate: 'rate',
+  count: 'amount', beeMax: 'amount',
+  hp: 'hp',
+  healFarmer: 'heal', healField: 'heal',
+};
 export const BREAK_COST = 9; // 流れ場 B で設置物のマスを通る重さ（壊せば通れる）
 export const MAX_ENEMIES = 500;
 

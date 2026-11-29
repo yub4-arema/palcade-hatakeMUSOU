@@ -6,6 +6,7 @@
 // ・game.effects の t を進めて、終わったものを入れ替え削除する（描くのは render.js）。
 // ・毎フレームの new・クロージャ生成を避けるため、forEach に渡す関数はモジュール直下に置き、共有変数で値を渡す。
 import * as C from './config.js';
+import { stat } from './stats.js';
 
 const { TILE } = C;
 const MAX_PROJECTILES = 420; // これを超えると種・鎌・槍は出さない（弾の暴走を止める最後の砦）
@@ -14,10 +15,6 @@ const TAU = Math.PI * 2;
 const STRUCT_Y_MUZZLE = 0;
 
 // ---- 小さな道具 ----
-function at(arr, lv) {
-  const i = (lv > C.MAX_LEVEL ? C.MAX_LEVEL : lv) - 1;
-  return arr[i < 0 ? 0 : i];
-}
 function aliveF(e) {
   return !e.dead;
 }
@@ -235,7 +232,8 @@ function updateHoe(game, A, f, dt) {
   if (A.hoeCd > 0) return;
   const lv = game.weapons.hoe;
   const W = C.WEAPONS.hoe;
-  const r = at(W.r, lv);
+  const WK = 'hoe';
+  const r = stat(game, 'weapon', WK, 'r');
   _cx = f.x;
   _cy = f.y;
   _cr = r;
@@ -244,11 +242,11 @@ function updateHoe(game, A, f, dt) {
     A.hoeCd = 0.08;
     return;
   }
-  _dmg = at(W.dmg, lv);
-  _knock = at(W.knock, lv);
+  _dmg = stat(game, 'weapon', WK, 'dmg');
+  _knock = stat(game, 'weapon', WK, 'knock');
   _hitAny = false;
   game.enemyHash.forEach(f.x, f.y, r + 14, hoeHitCb);
-  A.hoeCd = at(W.cd, lv) + Math.max(A.hoeCd, -0.05);
+  A.hoeCd = stat(game, 'weapon', WK, 'cd') + Math.max(A.hoeCd, -0.05);
   game.fx.effect('swing', f.x, f.y, r, 0.3, { rot: Math.atan2(f.face.y, f.face.x) - 0.6 });
   game.sfx('hoe');
 }
@@ -257,6 +255,7 @@ function updateHoe(game, A, f, dt) {
 function updateSickle(game, A, f, dt) {
   const lv = game.weapons.sickle;
   const W = C.WEAPONS.sickle;
+  const WK = 'sickle';
   if (A.sickleQ > 0) {
     A.sickleQT -= dt;
     if (A.sickleQT <= 0) {
@@ -268,18 +267,19 @@ function updateSickle(game, A, f, dt) {
   }
   A.sickleCd -= dt;
   if (A.sickleCd > 0) return;
-  const range = at(W.range, lv);
+  const range = stat(game, 'weapon', WK, 'range');
   if (!game.enemyHash.nearest(f.x, f.y, range + 30, aliveF)) {
     A.sickleCd = 0.12;
     return;
   }
-  A.sickleN = at(W.count, lv);
+  A.sickleN = stat(game, 'weapon', WK, 'count');
   A.sickleQ = A.sickleN;
   A.sickleIdx = 0;
   A.sickleQT = 0;
-  A.sickleCd = at(W.cd, lv) + Math.max(A.sickleCd, -0.05);
+  A.sickleCd = stat(game, 'weapon', WK, 'cd') + Math.max(A.sickleCd, -0.05);
 }
 function throwSickle(game, A, f, lv, W) {
+  const WK = 'sickle';
   if (!canShoot(game)) return;
   const n = A.sickleN;
   const i = A.sickleIdx++;
@@ -287,7 +287,7 @@ function throwSickle(game, A, f, lv, W) {
   const side = n <= 1 ? 0 : (i - (n - 1) / 2) * 0.42;
   const base = Math.atan2(f.face.y, f.face.x);
   const ang = base + side;
-  const range = at(W.range, lv);
+  const range = stat(game, 'weapon', WK, 'range');
   const speed = W.speed;
   const p = spawnProjectile(game, 'sickle');
   p.x = f.x;
@@ -299,7 +299,7 @@ function throwSickle(game, A, f, lv, W) {
   p.dx = Math.cos(ang);
   p.dy = Math.sin(ang);
   p.r = 7;
-  p.dmg = at(W.dmg, lv);
+  p.dmg = stat(game, 'weapon', WK, 'dmg');
   p.a = (range / speed) * 1.4; // 往路にかける時間
   p.life = p.a + 5; // 戻れなかったときの最大寿命
   p.b = range; // 往路の距離
@@ -403,16 +403,17 @@ function hitPierce(game, p, pr) {
 function updateSeedgun(game, A, f, dt) {
   const lv = game.weapons.seedgun;
   const W = C.WEAPONS.seedgun;
-  const range = at(W.range, lv);
-  A.seedAcc += at(W.rate, lv) * dt;
+  const WK = 'seedgun';
+  const range = stat(game, 'weapon', WK, 'range');
+  A.seedAcc += stat(game, 'weapon', WK, 'rate') * dt;
   if (A.seedAcc < 1) return;
   const e = game.enemyHash.nearest(f.x, f.y, range, aliveF);
   if (!e) {
     A.seedAcc = 1; // 敵がいないあいだは「次の1発」を溜めておくだけ
     return;
   }
-  const dmg = at(W.dmg, lv);
-  const n = at(W.count, lv);
+  const dmg = stat(game, 'weapon', WK, 'dmg');
+  const n = stat(game, 'weapon', WK, 'count');
   let shots = 0;
   while (A.seedAcc >= 1 && shots < 4) {
     A.seedAcc -= 1;
@@ -502,16 +503,17 @@ function updatePitchfork(game, A, f, dt) {
   if (A.pitchCd > 0) return;
   const lv = game.weapons.pitchfork;
   const W = C.WEAPONS.pitchfork;
-  const len = at(W.length, lv);
+  const WK = 'pitchfork';
+  const len = stat(game, 'weapon', WK, 'length');
   if (!game.enemyHash.nearest(f.x, f.y, len + 24, aliveF)) {
     A.pitchCd = 0.1;
     return;
   }
-  A.pitchCd = at(W.cd, lv) + Math.max(A.pitchCd, -0.05);
+  A.pitchCd = stat(game, 'weapon', WK, 'cd') + Math.max(A.pitchCd, -0.05);
   if (!canShoot(game)) return;
-  const n = at(W.count, lv);
+  const n = stat(game, 'weapon', WK, 'count');
   const base = Math.atan2(f.face.y, f.face.x);
-  const dmg = at(W.dmg, lv);
+  const dmg = stat(game, 'weapon', WK, 'dmg');
   for (let i = 0; i < n; i++) {
     const ang = base + (n > 1 ? (i - (n - 1) / 2) * W.spread : 0);
     const p = spawnProjectile(game, 'pitchfork');
@@ -566,6 +568,7 @@ function candCb(e) {
 function updateFertilizer(game, A, f, dt) {
   const lv = game.weapons.fertilizer;
   const W = C.WEAPONS.fertilizer;
+  const WK = 'fertilizer';
   if (A.bombQ > 0) {
     A.bombQT -= dt;
     if (A.bombQT <= 0) {
@@ -581,13 +584,14 @@ function updateFertilizer(game, A, f, dt) {
     A.bombCd = 0.12;
     return;
   }
-  A.bombQ = at(W.count, lv);
+  A.bombQ = stat(game, 'weapon', WK, 'count');
   A.bombN = 0;
   A.bombQT = 0;
-  A.bombCd = at(W.cd, lv) + Math.max(A.bombCd, -0.05);
+  A.bombCd = stat(game, 'weapon', WK, 'cd') + Math.max(A.bombCd, -0.05);
 }
 function throwBomb(game, A, f, lv, W) {
-  const r = at(W.r, lv);
+  const WK = 'fertilizer';
+  const r = stat(game, 'weapon', WK, 'r');
   _cx = f.x;
   _cy = f.y;
   _cr = W.range;
@@ -639,7 +643,7 @@ function throwBomb(game, A, f, lv, W) {
   p.ty = ty;
   p.z = 4;
   p.r = r;
-  p.dmg = at(W.dmg, lv);
+  p.dmg = stat(game, 'weapon', WK, 'dmg');
   p.life = fuse;
   p.rot = game.rand() * TAU;
   game.sfx('bomb_drop');
@@ -744,7 +748,8 @@ function updateScarecrow(game, A, s, dt) {
   if (s.cd > 0) return;
   const lv = lvOf(game, 'scarecrow');
   const B = C.BUILDINGS.scarecrow;
-  const range = at(B.range, lv);
+  const BK = 'scarecrow';
+  const range = stat(game, 'building', BK, 'range');
   const e = game.enemyHash.nearest(s.x, s.y, range, aliveF);
   if (!e) {
     s.cd = 0.1 + (s.id % 5) * 0.01;
@@ -754,9 +759,9 @@ function updateScarecrow(game, A, s, dt) {
     s.cd = 0.1;
     return;
   }
-  s.cd += 1 / at(B.rate, lv);
+  s.cd += 1 / stat(game, 'building', BK, 'rate');
   if (s.cd < -0.05) s.cd = 0;
-  fireSeeds(game, A, s.x, s.y + STRUCT_Y_MUZZLE, e.x, e.y, 1, at(B.dmg, lv), B.speed, 0, range);
+  fireSeeds(game, A, s.x, s.y + STRUCT_Y_MUZZLE, e.x, e.y, 1, stat(game, 'building', BK, 'dmg'), B.speed, 0, range);
 }
 
 // ---- スプリンクラー ----
@@ -794,7 +799,8 @@ function updateSprinkler(game, A, s, dt) {
   if (s.cd > 0) return;
   const lv = lvOf(game, 'sprinkler');
   const B = C.BUILDINGS.sprinkler;
-  const r = at(B.r, lv);
+  const BK = 'sprinkler';
+  const r = stat(game, 'building', BK, 'r');
   _cx = s.x;
   _cy = s.y;
   _cr = r;
@@ -802,9 +808,9 @@ function updateSprinkler(game, A, s, dt) {
     s.cd = 0.12 + (s.id % 5) * 0.01;
     return;
   }
-  s.cd += at(B.interval, lv);
+  s.cd += stat(game, 'building', BK, 'interval');
   if (s.cd < 0) s.cd = 0;
-  _dmg = at(B.dmg, lv);
+  _dmg = stat(game, 'building', BK, 'dmg');
   _knock = B.knock;
   game.enemyHash.forEach(s.x, s.y, r + 14, sprinklerCb);
   game.fx.effect('ring', s.x, s.y + 2, r, 0.5);
@@ -817,15 +823,16 @@ function updateBeehive(game, A, s, dt) {
   const d = s.data;
   d.orbit += dt;
   if (s.cd > 0) s.cd -= dt;
-  if (s.cd > 0 || d.bees >= at(C.BUILDINGS.beehive.beeMax, lvOf(game, 'beehive'))) return;
+  if (s.cd > 0 || d.bees >= stat(game, 'building', 'beehive', 'beeMax')) return;
   const lv = lvOf(game, 'beehive');
   const B = C.BUILDINGS.beehive;
+  const BK = 'beehive';
   if (!game.enemyHash.nearest(s.x, s.y, B.range, aliveF)) {
     s.cd = 0.2;
     return;
   }
   if (!canShoot(game)) return;
-  s.cd = at(B.spawnEvery, lv);
+  s.cd = stat(game, 'building', BK, 'spawnEvery');
   d.bees++;
   const p = spawnProjectile(game, 'bee');
   const a = game.rand() * TAU;
@@ -836,7 +843,7 @@ function updateBeehive(game, A, s, dt) {
   p.vx = Math.cos(a) * B.beeSpeed * 0.5;
   p.vy = Math.sin(a) * B.beeSpeed * 0.5;
   p.r = 3;
-  p.dmg = at(B.beeDmg, lv);
+  p.dmg = stat(game, 'building', BK, 'beeDmg');
   p.life = 1e9;
   p.owner = s;
   p.a = a;
@@ -851,6 +858,7 @@ function updateBeehive(game, A, s, dt) {
 function updateBee(game, p, dt) {
   const s = p.owner;
   const B = C.BUILDINGS.beehive;
+  const BK = 'beehive';
   // 巣がなくなったらハチも消える
   if (!s || game.grid.structAt(s.tx, s.ty) !== s) {
     game.fx.effect('poof', p.x, p.y, 5, 0.25);
@@ -922,15 +930,16 @@ function updateBee(game, p, dt) {
 function updateWell(game, A, s, dt) {
   const lv = lvOf(game, 'well');
   const B = C.BUILDINGS.well;
+  const BK = 'well';
   const f = game.farmer;
   const d = s.data;
   d.fxT -= dt;
-  const range = at(B.range, lv);
+  const range = stat(game, 'building', BK, 'range');
   const dx = f.x - s.x;
   const dy = f.y - s.y;
   let healed = false;
   if (dx * dx + dy * dy <= range * range && f.hp < f.maxHp) {
-    game.healFarmer(at(B.healFarmer, lv) * dt);
+    game.healFarmer(stat(game, 'building', BK, 'healFarmer') * dt);
     healed = true;
     if (d.fxT <= 0 && A.healFxT <= 0) {
       d.fxT = 1.3;
@@ -940,7 +949,7 @@ function updateWell(game, A, s, dt) {
     }
   }
   if (game.fieldHp < game.fieldMaxHp && game.inField(s.x, s.y)) {
-    game.healField(at(B.healField, lv) * dt);
+    game.healField(stat(game, 'building', BK, 'healField') * dt);
     if (!healed && d.fxT <= 0 && A.healFxT <= 0) {
       d.fxT = 2;
       A.healFxT = 0.5;
@@ -983,18 +992,19 @@ function updateThorns(game, A, s, dt) {
   s.cd = THORN_TICK + (s.cd < -0.05 ? 0 : s.cd);
   const lv = lvOf(game, 'thorns');
   const B = C.BUILDINGS.thorns;
+  const BK = 'thorns';
   const d = s.data;
   d.txtT -= tick;
   _thS = s;
   _thN = 0;
   _thTextE = null;
-  _thDmg = at(B.dps, lv) * tick;
-  _thSlow = at(B.slow, lv);
+  _thDmg = stat(game, 'building', BK, 'dps') * tick;
+  _thSlow = stat(game, 'building', BK, 'slow');
   game.enemyHash.forEach(s.x, s.y, TILE * 0.5 + 14, thornCb);
   if (_thN === 0) return;
   if (d.txtT <= 0 && _thTextE && !_thTextE.dead) {
     d.txtT = 0.5;
-    game.fx.text(_thTextE.x, _thTextE.y - _thTextE.r - 4, String(Math.max(1, Math.round(at(B.dps, lv) * 0.5))), '#9be38a');
+    game.fx.text(_thTextE.x, _thTextE.y - _thTextE.r - 4, String(Math.max(1, Math.round(stat(game, 'building', BK, 'dps') * 0.5))), '#9be38a');
   }
   if (A.spikeT <= 0) {
     A.spikeT = 0.3;
@@ -1014,6 +1024,7 @@ function pumpkinFilter(e) {
 function updatePumpkin(game, A, s, dt) {
   const d = s.data;
   const B = C.BUILDINGS.pumpkin_bomb;
+  const BK = 'pumpkin_bomb';
   if (d.fuse >= 0) {
     d.fuse -= dt;
     s.flash = true;
@@ -1021,7 +1032,7 @@ function updatePumpkin(game, A, s, dt) {
       const lv = lvOf(game, 'pumpkin_bomb');
       s.flash = false;
       game.removeStructure(s, 'used');
-      explode(game, s.x, s.y, at(B.r, lv), at(B.dmg, lv), 80);
+      explode(game, s.x, s.y, stat(game, 'building', BK, 'r'), stat(game, 'building', BK, 'dmg'), 80);
     }
     return;
   }
