@@ -1,0 +1,707 @@
+// 1回のプレイの状態と更新
+import * as C from './config.js';
+import { Grid } from './grid.js';
+import { SpatialHash } from './spatial.js';
+import { initArsenal, initStructure, updateArsenal } from './arsenal.js';
+import { updateSpawns, updateEnemies, updateContact, updateFarmerFlow, makeEnemy } from './enemies.js';
+
+const { TILE } = C;
+const _mv = { x: 0, y: 0, hitX: false, hitY: false };
+
+function mulberry32(a) {
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function createGame({ debug = false, seed = 12345 } = {}) {
+  const rand = mulberry32(seed >>> 0);
+  const game = {
+    t: 0,
+    frame: 0,
+    over: false,
+    gaveUp: false,
+    overReason: null,
+    debug,
+    nextId: 0,
+    rand,
+    grid: new Grid(),
+    farmer: {
+      x: C.FIELD_CX,
+      y: C.FIELD_CY + 20,
+      vx: 0,
+      vy: 0,
+      r: C.FARMER.r,
+      face: { x: 0, y: -1 },
+      moving: false,
+      walkT: 0,
+      hp: C.FARMER.hp,
+      maxHp: C.FARMER.hp,
+      regen: 0,
+      speed: C.FARMER.speed,
+      pickupR: C.FARMER.pickup,
+      hurtT: 0,
+      invulnT: 0,
+      flip: false,
+    },
+    fieldHp: C.FIELD_HP.hp,
+    fieldMaxHp: C.FIELD_HP.hp,
+    fieldRegen: 0,
+    fieldHurtT: 0,
+    enemiesInField: 0,
+    enemies: [],
+    enemyPool: [],
+    enemyHash: new SpatialHash(24, C.MAP_W * TILE, C.MAP_H * TILE),
+    projectiles: [],
+    gems: [],
+    particles: [],
+    particlePool: [],
+    floaters: [],
+    effects: [],
+    structures: [],
+    buildList: [],
+    selected: 0,
+    placeTarget: null,
+    placeRepeat: 0,
+    weapons: {},
+    buildingLv: {},
+    farmerLv: { speed: 0, magnet: 0, vigor: 0 },
+    fieldLv: { vigor: 0 },
+    xp: 0,
+    level: 1,
+    xpNext: C.xpToNext(1),
+    cost: C.START.cost,
+    pendingLevelUps: 0,
+    stats: { kills: 0, built: 0, removed: 0, picked: 0, maxEnemies: 0 },
+    cam: { shake: 0 },
+    hitstop: 0,
+    events: [],
+    spawn: { acc: 0, angle: rand() * 6.283, started: false, wave: 0, boss: 0, announced: {} },
+    gemCombo: 0,
+    gemComboT: 0,
+    enclosed: false,
+    onSfx: null,
+  };
+
+  for (const w of C.START.weapons) game.weapons[w] = 1;
+  for (const b of C.START.buildings) game.buildingLv[b] = 1;
+  rebuildBuildList(game);
+
+  // ---- 公開関数（arsenal などが使う） ----
+  game.sfx = (name, opts) => {
+    if (game.onSfx) game.onSfx(name, opts);
+  };
+  game.weaponLv = (key) => game.weapons[key] || 0;
+  game.buildingLvOf = (type) => game.buildingLv[type] || 0;
+  game.inField = (x, y) => {
+    const tx = Math.floor(x / TILE);
+    const ty = Math.floor(y / TILE);
+    return tx >= C.FIELD.x0 && ty >= C.FIELD.y0 && tx < C.FIELD.x0 + C.FIELD.w && ty < C.FIELD.y0 + C.FIELD.h;
+  };
+
+  game.fx = {
+    burst(x, y, n, o = {}) {
+      const colors = o.colors || (o.color ? [o.color] : ['#fff']);
+      const sp = o.speed || 60;
+      const life = o.life || 0.4;
+      const size = o.size || 1;
+      for (let i = 0; i < n; i++) {
+        if (game.particles.length >= C.FEEL.maxParticles) return;
+        const q = game.particlePool.pop() || {};
+        const a = rand() * 6.283;
+        const s = sp * (0.3 + rand() * 0.7);
+        q.x = x;
+        q.y = y;
+        q.vx = Math.cos(a) * s;
+        q.vy = Math.sin(a) * s;
+        q.t = 0;
+        q.life = life * (0.6 + rand() * 0.6);
+        q.size = size;
+        q.color = colors[(rand() * colors.length) | 0];
+        q.grav = o.grav || 0;
+        game.particles.push(q);
+      }
+    },
+    effect(kind, x, y, r, dur, extra) {
+      const fx = { kind, x, y, r, t: 0, dur, rot: 0, color: null };
+      if (extra) Object.assign(fx, extra);
+      game.effects.push(fx);
+      return fx;
+    },
+    shake(a) {
+      if (a > game.cam.shake) game.cam.shake = a;
+    },
+    hitstop(s) {
+      if (s > game.hitstop) game.hitstop = s;
+    },
+    text(x, y, str, color) {
+      if (game.floaters.length >= C.FEEL.maxFloaters) return;
+      game.floaters.push({ x, y, text: str, color: color || '#fff', t: 0, life: 0.7 });
+    },
+  };
+
+  game.hurtEnemy = (e, dmg, opts) => {
+    if (e.dead) return false;
+    e.hp -= dmg;
+    e.hitT = 0.09;
+    if (opts && opts.knock && !e.def.knockImmune) {
+      const k = opts.knock;
+      e.kx += (opts.kx || 0) * k;
+      e.ky += (opts.ky || 0) * k;
+    }
+    if (!opts || !opts.noText) game.fx.text(e.x, e.y - e.r - 4, String(Math.max(1, Math.round(dmg))), dmg >= 20 ? '#ffd23f' : '#ffffff');
+    if (e.hp <= 0) {
+      e.dead = true;
+      return true;
+    }
+    game.sfx('hit');
+    return false;
+  };
+  game.slowEnemy = (e, factor, time) => {
+    if (factor < e.slowF || e.slowT <= 0) e.slowF = factor;
+    if (time > e.slowT) e.slowT = time;
+  };
+  game.hurtStructure = (s, dmg) => {
+    if (s.hp <= 0) return;
+    s.hp -= dmg;
+    s.hitT = 0.1;
+    if (s.hp <= 0) {
+      s.hp = 0;
+      game.removeStructure(s, 'broken');
+    } else game.sfx('struct_hit');
+  };
+  game.removeStructure = (s, reason) => {
+    const i = game.structures.indexOf(s);
+    if (i < 0) return;
+    game.structures[i] = game.structures[game.structures.length - 1];
+    game.structures.pop();
+    game.grid.remove(s);
+    if (reason === 'broken') {
+      game.fx.burst(s.x, s.y, 10, { colors: ['#c98b4e', '#8a5a2b', '#e8c27a'], speed: 70, life: 0.5, size: 2, grav: 120 });
+      game.fx.shake(C.FEEL.shakeStructBreak);
+      game.sfx('struct_break');
+    } else if (reason === 'removed') {
+      game.fx.effect('poof', s.x, s.y, 10, 0.3);
+      game.sfx('remove');
+    } else if (reason === 'worn') {
+      game.fx.burst(s.x, s.y, 6, { colors: ['#8a8a8a', '#c9c9c9'], speed: 40, life: 0.4, size: 1 });
+      game.sfx('struct_break');
+    }
+  };
+  game.healFarmer = (n) => {
+    const f = game.farmer;
+    f.hp = Math.min(f.maxHp, f.hp + n);
+  };
+  game.healField = (n) => {
+    game.fieldHp = Math.min(game.fieldMaxHp, game.fieldHp + n);
+  };
+  game.hurtFarmer = (dmg) => {
+    const f = game.farmer;
+    if (f.invulnT > 0 || game.over) return;
+    f.hp -= dmg;
+    f.invulnT = C.FARMER.hurtInvuln;
+    f.hurtT = 0.2;
+    game.fx.shake(C.FEEL.shakeHurt);
+    game.fx.burst(f.x, f.y - 6, 6, { colors: ['#ff5a4d', '#ffd0c0'], speed: 60, life: 0.35, size: 1 });
+    game.sfx('farmer_hurt');
+    game.events.push({ type: 'hurt' });
+  };
+
+  game.refreshStructureHp = () => {
+    for (const s of game.structures) {
+      const lv = game.buildingLv[s.type] || 1;
+      const nm = C.BUILDINGS[s.type].hp[lv - 1];
+      if (nm !== s.maxHp) {
+        s.hp += nm - s.maxHp;
+        s.maxHp = nm;
+      }
+    }
+  };
+
+  initArsenal(game);
+  game.grid.updateFlow();
+  return game;
+}
+
+export function rebuildBuildList(game) {
+  const cur = game.buildList[game.selected];
+  game.buildList = C.BUILD_ORDER.filter((b) => game.buildingLv[b] > 0);
+  const i = game.buildList.indexOf(cur);
+  game.selected = i >= 0 ? i : 0;
+}
+
+export function selectBuild(game, delta) {
+  const n = game.buildList.length;
+  if (n === 0) return;
+  game.selected = (game.selected + delta + n * 4) % n;
+}
+
+export function selectBuildIndex(game, i) {
+  if (i >= 0 && i < game.buildList.length) game.selected = i;
+}
+
+// ---- 置く・撤去 ----
+function computeTarget(game) {
+  const f = game.farmer;
+  const type = game.buildList[game.selected];
+  const tx = Math.floor(f.x / TILE) + f.face.x;
+  const ty = Math.floor(f.y / TILE) + f.face.y;
+  const g = game.grid;
+  let ok = true;
+  let reason = null;
+  const def = C.BUILDINGS[type];
+  if (!g.inBounds(tx, ty) || g.isForest(tx, ty)) {
+    ok = false;
+    reason = 'forest';
+  } else if (g.structAt(tx, ty)) {
+    ok = false;
+    reason = 'blocked';
+  } else if (def.solid && overlapsCircleTile(f.x, f.y, f.r, tx, ty)) {
+    ok = false;
+    reason = 'blocked';
+  } else if (def.solid && enemyOnTile(game, tx, ty)) {
+    ok = false;
+    reason = 'blocked';
+  } else if (game.cost < def.cost) {
+    ok = false;
+    reason = 'cost';
+  }
+  const pt = game.placeTarget || (game.placeTarget = { tx, ty, type, ok, reason });
+  pt.tx = tx;
+  pt.ty = ty;
+  pt.type = type;
+  pt.ok = ok;
+  pt.reason = reason;
+}
+
+function overlapsCircleTile(cx, cy, r, tx, ty) {
+  const x0 = tx * TILE;
+  const y0 = ty * TILE;
+  const nx = Math.max(x0, Math.min(cx, x0 + TILE));
+  const ny = Math.max(y0, Math.min(cy, y0 + TILE));
+  const dx = cx - nx;
+  const dy = cy - ny;
+  return dx * dx + dy * dy < r * r;
+}
+
+let _tileGame = null;
+let _tileHit = false;
+let _tileX = 0;
+let _tileY = 0;
+function tileEnemyCb(e) {
+  if (!e.dead && overlapsCircleTile(e.x, e.y, e.wallR, _tileX, _tileY)) _tileHit = true;
+}
+function enemyOnTile(game, tx, ty) {
+  _tileGame = game;
+  _tileHit = false;
+  _tileX = tx;
+  _tileY = ty;
+  game.enemyHash.forEach((tx + 0.5) * TILE, (ty + 0.5) * TILE, TILE, tileEnemyCb);
+  return _tileHit;
+}
+
+export function createStructure(game, type, tx, ty) {
+  const def = C.BUILDINGS[type];
+  const lv = game.buildingLv[type] || 1;
+  const s = {
+    id: ++game.nextId,
+    type,
+    tx,
+    ty,
+    x: (tx + 0.5) * TILE,
+    y: (ty + 0.5) * TILE,
+    hp: def.hp[lv - 1],
+    maxHp: def.hp[lv - 1],
+    solid: !!def.solid,
+    cd: 0,
+    anim: 0,
+    hitT: 0,
+    flash: false,
+    data: {},
+  };
+  game.structures.push(s);
+  game.grid.place(s);
+  initStructure(game, s);
+  return s;
+}
+
+export function placeStructure(game) {
+  if (game.over) return false;
+  computeTarget(game);
+  const pt = game.placeTarget;
+  if (!pt.ok) {
+    game.sfx('place_fail');
+    return false;
+  }
+  const def = C.BUILDINGS[pt.type];
+  game.cost -= def.cost;
+  const s = createStructure(game, pt.type, pt.tx, pt.ty);
+  game.stats.built++;
+  game.fx.effect('poof', s.x, s.y, 9, 0.3);
+  game.fx.burst(s.x, s.y + 4, 4, { colors: ['#e8c27a', '#c98b4e'], speed: 30, life: 0.3, size: 1 });
+  game.sfx('place');
+  game.events.push({ type: 'placed', structure: s });
+  return true;
+}
+
+export function removeFacing(game) {
+  if (game.over) return false;
+  computeTarget(game);
+  const s = game.grid.structAt(game.placeTarget.tx, game.placeTarget.ty);
+  if (!s) {
+    game.sfx('place_fail');
+    return false;
+  }
+  game.cost += Math.floor(C.BUILDINGS[s.type].cost / 2);
+  game.removeStructure(s, 'removed');
+  game.stats.removed++;
+  return true;
+}
+
+// ---- レベルアップ ----
+export function levelUpOptions(game) {
+  const unlock = [];
+  const upgrade = [];
+  for (const k of Object.keys(C.WEAPONS)) {
+    const lv = game.weapons[k] || 0;
+    if (lv === 0) unlock.push({ id: 'weapon:' + k, kind: 'unlock', group: 'weapon', key: k, level: 1 });
+    else if (lv < C.MAX_LEVEL) upgrade.push({ id: 'weapon:' + k, kind: 'upgrade', group: 'weapon', key: k, level: lv + 1 });
+  }
+  for (const k of C.BUILD_ORDER) {
+    const lv = game.buildingLv[k] || 0;
+    if (lv === 0) unlock.push({ id: 'building:' + k, kind: 'unlock', group: 'building', key: k, level: 1 });
+    else if (lv < C.MAX_LEVEL) upgrade.push({ id: 'building:' + k, kind: 'upgrade', group: 'building', key: k, level: lv + 1 });
+  }
+  for (const k of C.FARMER_UPGRADES) {
+    const lv = game.farmerLv[k] || 0;
+    if (lv < C.MAX_LEVEL) upgrade.push({ id: 'farmer:' + k, kind: 'upgrade', group: 'farmer', key: k, level: lv + 1 });
+  }
+  for (const k of C.FIELD_UPGRADES) {
+    const lv = game.fieldLv[k] || 0;
+    if (lv < C.MAX_LEVEL) upgrade.push({ id: 'field:' + k, kind: 'upgrade', group: 'field', key: k, level: lv + 1 });
+  }
+  const out = [];
+  const pull = (arr) => {
+    const i = Math.floor(game.rand() * arr.length);
+    return arr.splice(i, 1)[0];
+  };
+  // 全部を解放するまでは、解放が少なくとも1つ入る
+  if (unlock.length) out.push(pull(unlock));
+  const rest = unlock.concat(upgrade);
+  // 解放のほうを少し出やすく（まだ持っていない物を見せたい）
+  while (out.length < C.CHOICES && rest.length) {
+    const i = Math.floor(game.rand() * rest.length);
+    out.push(rest.splice(i, 1)[0]);
+  }
+  // 並びをばらす
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(game.rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export function applyOption(game, opt) {
+  const f = game.farmer;
+  if (opt.group === 'weapon') {
+    game.weapons[opt.key] = opt.level;
+  } else if (opt.group === 'building') {
+    game.buildingLv[opt.key] = opt.level;
+    rebuildBuildList(game);
+    game.refreshStructureHp();
+  } else if (opt.group === 'farmer') {
+    game.farmerLv[opt.key] = opt.level;
+    applyFarmerStats(game, true);
+  } else if (opt.group === 'field') {
+    game.fieldLv[opt.key] = opt.level;
+    applyFarmerStats(game, true);
+  }
+  game.sfx(opt.kind === 'unlock' ? 'unlock' : 'pick');
+  game.fx.burst(f.x, f.y - 6, 10, { colors: ['#ffe45e', '#ffffff', '#7be36b'], speed: 70, life: 0.5, size: 1 });
+}
+
+export function applyFarmerStats(game, heal) {
+  const f = game.farmer;
+  const L = game.farmerLv;
+  const oldMax = f.maxHp;
+  f.speed = C.FARMER.speed * (1 + C.FARMER.speedPerLv * L.speed);
+  f.pickupR = C.FARMER.pickup + C.FARMER.pickupPerLv * L.magnet;
+  f.maxHp = C.FARMER.hp + C.FARMER.hpPerLv * L.vigor;
+  f.regen = C.FARMER.regenPerLv * L.vigor;
+  if (heal) f.hp += f.maxHp - oldMax;
+  const oldF = game.fieldMaxHp;
+  game.fieldMaxHp = C.FIELD_HP.hp + C.FIELD_HP.hpPerLv * game.fieldLv.vigor;
+  game.fieldRegen = C.FIELD_HP.regenPerLv * game.fieldLv.vigor;
+  if (heal) game.fieldHp += game.fieldMaxHp - oldF;
+}
+
+// ---- 更新 ----
+// move: {x,y}（-1..1）、placeHeld: 置くキーを押し続けているか
+export function updateGame(game, dt, move, placeHeld) {
+  if (game.over) return;
+  game.frame++;
+  game.cam.shake *= Math.exp(-9 * dt);
+  if (game.cam.shake < 0.15) game.cam.shake = 0;
+  if (game.hitstop > 0) {
+    game.hitstop -= dt;
+    updateParticles(game, dt);
+    return;
+  }
+  game.t += dt;
+  const f = game.farmer;
+  const g = game.grid;
+
+  // 農家
+  let mx = move ? move.x : 0;
+  let my = move ? move.y : 0;
+  const ml = Math.hypot(mx, my);
+  if (ml > 1) {
+    mx /= ml;
+    my /= ml;
+  }
+  f.moving = ml > 0.05;
+  if (f.moving) {
+    // 向き：大きいほうの軸（4方向）
+    if (Math.abs(mx) > Math.abs(my) * 1.05) {
+      f.face.x = mx > 0 ? 1 : -1;
+      f.face.y = 0;
+    } else if (Math.abs(my) > Math.abs(mx) * 1.05) {
+      f.face.x = 0;
+      f.face.y = my > 0 ? 1 : -1;
+    }
+    if (mx > 0.1) f.flip = false;
+    else if (mx < -0.1) f.flip = true;
+    f.walkT += dt * 8;
+  }
+  f.vx = mx * f.speed;
+  f.vy = my * f.speed;
+  g.moveCircle(f.x, f.y, f.vx * dt, f.vy * dt, f.r, _mv);
+  f.x = _mv.x;
+  f.y = _mv.y;
+  if (f.hurtT > 0) f.hurtT -= dt;
+  if (f.invulnT > 0) f.invulnT -= dt;
+  if (f.regen > 0) game.healFarmer(f.regen * dt);
+  if (game.fieldRegen > 0) game.healField(game.fieldRegen * dt);
+  if (game.fieldHurtT > 0) game.fieldHurtT -= dt;
+
+  // 置く場所・押し続けで連続して置く
+  computeTarget(game);
+  if (placeHeld) {
+    game.placeRepeat -= dt;
+    if (game.placeRepeat <= 0) {
+      game.placeRepeat = 0.14;
+      if (game.placeTarget.ok) placeStructure(game);
+    }
+  } else game.placeRepeat = 0;
+
+  // 敵
+  updateSpawns(game, dt);
+  g.updateFlow();
+  checkEnclosed(game);
+  updateFarmerFlow(game);
+  const hash = game.enemyHash;
+  hash.clear();
+  const en = game.enemies;
+  for (let i = 0; i < en.length; i++) if (!en[i].dead) hash.insert(en[i]);
+  updateEnemies(game, dt);
+  updateContact(game);
+  if (game.enemiesInField > 0) {
+    game.fieldHp -= C.FIELD_HP.drainPerEnemy * game.enemiesInField * dt;
+    game.fieldHurtT = 0.15;
+    game.fieldAlarm = (game.fieldAlarm || 0) - dt;
+    if (game.fieldAlarm <= 0) {
+      game.fieldAlarm = 0.7;
+      game.sfx('field_hurt');
+    }
+  }
+
+  // 武器・設置物・弾
+  hash.clear();
+  for (let i = 0; i < en.length; i++) if (!en[i].dead) hash.insert(en[i]);
+  updateArsenal(game, dt);
+
+  // 倒れた敵・壊れた物の後始末
+  cleanupEnemies(game);
+  updateGems(game, dt);
+  updateStructures(game, dt);
+  updateParticles(game, dt);
+
+  if (en.length > game.stats.maxEnemies) game.stats.maxEnemies = en.length;
+  if (f.hp <= 0 || game.fieldHp <= 0) endGame(game, f.hp <= 0 ? 'farmer' : 'field');
+}
+
+export function endGame(game, reason, gaveUp = false) {
+  if (game.over) return;
+  game.over = true;
+  game.overReason = reason;
+  game.gaveUp = gaveUp;
+  game.events.push({ type: 'gameover', reason, gaveUp });
+}
+
+function checkEnclosed(game) {
+  const g = game.grid;
+  if (game.enclosedVersion === g.version) return;
+  game.enclosedVersion = g.version;
+  // 畑から 20 マス離れた東西南北のどこにも壊さずには届かない = 囲まれている
+  const cx = Math.floor(C.FIELD_CX / TILE);
+  const cy = Math.floor(C.FIELD_CY / TILE);
+  const pts = [[cx + 20, cy], [cx - 20, cy], [cx, cy + 20], [cx, cy - 20], [cx + 14, cy + 14], [cx - 14, cy - 14]];
+  let enclosed = true;
+  for (const [x, y] of pts) {
+    if (g.distA(x, y) !== Infinity) {
+      enclosed = false;
+      break;
+    }
+  }
+  if (enclosed && !game.enclosed) game.events.push({ type: 'enclosed' });
+  game.enclosed = enclosed;
+}
+
+function dropGems(game, x, y, xp) {
+  let rest = xp;
+  for (const gdef of C.GEMS) {
+    while (rest >= gdef.v && game.gems.length < 600) {
+      rest -= gdef.v;
+      const a = game.rand() * 6.283;
+      const d = game.rand() * 8;
+      game.gems.push({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, v: gdef.v, sprite: gdef.sprite, t: 0, magnet: false });
+    }
+  }
+}
+
+function cleanupEnemies(game) {
+  const en = game.enemies;
+  for (let i = en.length - 1; i >= 0; i--) {
+    const e = en[i];
+    if (!e.dead) continue;
+    game.stats.kills++;
+    dropGems(game, e.x, e.y, e.def.xp);
+    if (e.boss) {
+      game.fx.burst(e.x, e.y, 24, { colors: ['#ffe45e', '#ff9d3a', '#ffffff'], speed: 110, life: 0.8, size: 2 });
+      game.fx.effect('explosion', e.x, e.y, 26, 0.5);
+      game.fx.shake(6);
+      game.fx.hitstop(0.08);
+      game.sfx('enemy_die_big');
+    } else {
+      game.fx.burst(e.x, e.y - 3, 5, { colors: ['#ffffff', '#ffe9a8', '#ffb347'], speed: 55, life: 0.3, size: 1 });
+      game.fx.hitstop(C.FEEL.hitstopKill);
+      game.sfx(e.def.xp >= 3 ? 'enemy_die_big' : 'enemy_die');
+    }
+    if (e.def.split) {
+      const sp = e.def.split;
+      for (let k = 0; k < sp.n; k++) {
+        const a = (k / sp.n) * 6.283 + game.rand();
+        const c = makeEnemy(game, sp.type, e.x + Math.cos(a) * 6, e.y + Math.sin(a) * 6, e.hpScale);
+        c.kx = Math.cos(a) * 90;
+        c.ky = Math.sin(a) * 90;
+      }
+    }
+    en[i] = en[en.length - 1];
+    en.pop();
+    game.enemyPool.push(e);
+  }
+}
+
+function updateGems(game, dt) {
+  const f = game.farmer;
+  const list = game.gems;
+  const pr = f.pickupR;
+  const pr2 = pr * pr;
+  if (game.gemComboT > 0) {
+    game.gemComboT -= dt;
+    if (game.gemComboT <= 0) game.gemCombo = 0;
+  }
+  let leveled = false;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const q = list[i];
+    q.t += dt;
+    const dx = f.x - q.x;
+    const dy = f.y - q.y;
+    const d2 = dx * dx + dy * dy;
+    if (!q.magnet && d2 < pr2) q.magnet = true;
+    if (q.magnet) {
+      const d = Math.sqrt(d2) || 1;
+      const sp = C.GEM_MAGNET_SPEED * (1 + Math.min(1, q.t / 2));
+      const step = Math.min(d, sp * dt);
+      q.x += (dx / d) * step;
+      q.y += (dy / d) * step;
+      if (d < 6) {
+        game.xp += q.v;
+        game.cost += q.v;
+        game.stats.picked += q.v;
+        game.gemCombo = Math.min(game.gemCombo + 1, 12);
+        game.gemComboT = 0.5;
+        game.sfx('gem', { pitch: game.gemCombo });
+        list[i] = list[list.length - 1];
+        list.pop();
+        while (game.xp >= game.xpNext) {
+          game.xp -= game.xpNext;
+          game.level++;
+          game.xpNext = C.xpToNext(game.level);
+          game.pendingLevelUps++;
+          leveled = true;
+        }
+      }
+    }
+  }
+  if (leveled) game.events.push({ type: 'levelup' });
+}
+
+function updateStructures(game, dt) {
+  const list = game.structures;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (s.hitT > 0) s.hitT -= dt;
+    s.anim += dt;
+  }
+}
+
+function updateParticles(game, dt) {
+  const ps = game.particles;
+  for (let i = ps.length - 1; i >= 0; i--) {
+    const q = ps[i];
+    q.t += dt;
+    if (q.t >= q.life) {
+      ps[i] = ps[ps.length - 1];
+      ps.pop();
+      game.particlePool.push(q);
+      continue;
+    }
+    q.vy += q.grav * dt;
+    q.x += q.vx * dt;
+    q.y += q.vy * dt;
+    const k = Math.exp(-3 * dt);
+    q.vx *= k;
+    q.vy = q.grav ? q.vy : q.vy * k;
+  }
+  const fs = game.floaters;
+  for (let i = fs.length - 1; i >= 0; i--) {
+    const fl = fs[i];
+    fl.t += dt;
+    fl.y -= 18 * dt;
+    if (fl.t >= fl.life) {
+      fs[i] = fs[fs.length - 1];
+      fs.pop();
+    }
+  }
+}
+
+// ---- デバッグ（?debug=1、プレビューのときだけ） ----
+export function debugAdvance(game, sec) {
+  game.t += sec;
+}
+export function debugXp(game, n) {
+  game.xp += n;
+  game.cost += n;
+  while (game.xp >= game.xpNext) {
+    game.xp -= game.xpNext;
+    game.level++;
+    game.xpNext = C.xpToNext(game.level);
+    game.pendingLevelUps++;
+    game.events.push({ type: 'levelup' });
+  }
+}
