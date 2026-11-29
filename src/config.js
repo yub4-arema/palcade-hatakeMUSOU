@@ -24,6 +24,7 @@ export const FIELD_KIND = {
   count: 'amount', beeMax: 'amount',
   hp: 'hp',
   healFarmer: 'heal', healField: 'heal',
+  vhp: 'hp',
   puddleDps: 'power', puddleR: 'area', orbitR: 'area', splashR: 'area',
 };
 export const BREAK_COST = 9; // 流れ場 B で設置物のマスを通る重さ（壊せば通れる）
@@ -149,11 +150,13 @@ export const BUILDINGS = {
     evo: { mul: { dmg: 2 }, flag: 'pop' } },
   chili_tree: { sprite: 'chili_tree', evoSprite: 'evo_chili_tree', cost: 22, solid: true, hp: [60, 72, 86, 100, 120], dmg: [25, 33, 42, 53, 66], r: [24, 27, 30, 33, 37], cd: [3.0, 2.8, 2.6, 2.3, 2.0], count: [1, 1, 1, 2, 2], range: 140, fuse: 0.8,
     evo: { mul: { r: 1.4 }, add: { count: 2 }, flag: 'firefloor' } },
+  // ---- 村民（経験値の粒を集めて家へ持ち帰る） ----
+  villager_house: { sprite: 'villager_house', cost: 14, solid: true, hp: [50, 60, 72, 86, 100], speed: [38, 44, 50, 56, 64], carry: [6, 9, 13, 18, 24], range: [80, 95, 110, 125, 140], vhp: [30, 40, 52, 66, 82], respawn: [20, 17, 14, 11, 8] },
   windmill: { sprite: 'windmill', evoSprite: 'evo_windmill', cost: 20, solid: true, hp: [60, 72, 86, 100, 120], boost: [0.20, 0.27, 0.35, 0.44, 0.55], range: [40, 46, 52, 58, 66],
     evo: { mul: { boost: 1.6, range: 1.5 }, flag: 'gust' } },
 };
 // 置ける順（Q/E で選ぶときの並び）。解放した物だけがこの順で並ぶ
-export const BUILD_ORDER = ['scarecrow', 'wood_fence', 'sprinkler', 'beehive', 'well', 'thorns', 'pumpkin_bomb', 'corn_turret', 'chili_tree', 'windmill'];
+export const BUILD_ORDER = ['scarecrow', 'wood_fence', 'sprinkler', 'beehive', 'well', 'thorns', 'pumpkin_bomb', 'corn_turret', 'chili_tree', 'windmill', 'villager_house'];
 
 // 設置物が敵に叩かれて壊れる／農家強化など、3択に出る農家・畑の強化
 export const FARMER_UPGRADES = ['speed', 'magnet', 'vigor']; // group 'farmer'（上限なし）

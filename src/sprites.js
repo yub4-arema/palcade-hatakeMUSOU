@@ -296,6 +296,61 @@ const PAINT = {
     p.outline(OL);
   },
 
+  // ---- 村民 ----
+  villager(p, f) {
+    const pal = { Y: 0xf4f0e0, y: 0xcfc6a8, d: 0x9a9078, r: 0xe08a2e, s: 0xffd0a0, S: 0xe69a6c, e: OL, h: 0x7a4a2a, b: 0x4a9a52, B: 0x2f6a38, n: 0x6a4a2a };
+    const rows = [
+      '................',
+      '.....dYYYYd.....',
+      '....dYYYYYYyd...',
+      '....yrrrrrrry...',
+      '..ddYYYYYYYYYdd.',
+      '...ddyyyyyyyyd..',
+      '.....SSSSSSSS...',
+      '....hsssssesssS.',
+      '......sssssss...',
+      '....rrbrrbrr....',
+      '...rrbYbbYbrr...',
+      '...ssbbbbbbss...',
+      '.....bbbBBbbb...',
+      '.....bbb.bbb....',
+      '....nnnn.nnnn...',
+      '................',
+    ];
+    if (f) {
+      rows[11] = '..ss.bbbbbb.ss..';
+      rows[13] = '....bbb...bbb...';
+      rows[14] = '...nnnn...nnnn..';
+    }
+    p.art(0, 0, rows, pal);
+    p.outline(OL);
+  },
+  villager_house(p) {
+    const pal = { R: 0xe8573a, r: 0xa8302a, k: 0x8a8a96, W: 0xf6e6bc, w: 0xd2bc86, B: 0x7ec8ff, D: 0x8a5628, d: 0x5b3a1c, c: 0xa0a6b0, C: 0x6f7686 };
+    const rows = [
+      '................',
+      '..........kk....',
+      '.......rr.kk.rr.',
+      '......rRRrrRRr..',
+      '.....rRRRRRRRRr.',
+      '....rRRRRRRRRRRr',
+      '...rRRRRRRRRRRRr',
+      '..rRRRRRRRRRRRRr',
+      '..rrrrrrrrrrrrrr',
+      '...wWWWWWWWWWWw.',
+      '...wWWWWWWWWWWw.',
+      '...wWBBWWWDDDWw.',
+      '...wWBBWWWDDDWw.',
+      '...wWWWWWWDDdWw.',
+      '...wWWWWWWDDDWw.',
+      '..cccccccccccccc',
+      '..CCCCCCCCCCCCCC',
+      '................',
+    ];
+    p.art(0, 0, rows, pal);
+    p.outline(OL);
+  },
+
   // ---- 敵 ----
   boar(p, f) {
     const F = 0x8f5b3a;
@@ -1170,6 +1225,8 @@ function postBox(p) {
 // ============================================================
 export const SPRITE_DEFS = {
   player: { w: 16, h: 16, frames: 2 },
+  villager: { w: 16, h: 16, frames: 2 },
+  villager_house: { w: 16, h: 18, frames: 1 },
   boar: { w: 16, h: 12, frames: 2 },
   crow: { w: 14, h: 12, frames: 2 },
   mole: { w: 14, h: 12, frames: 2 },
@@ -1307,6 +1364,15 @@ const ICONS = {
   },
 
   building: {
+    villager_house(p) {
+      p.poly([1, 8, 8, 1, 15, 8], 0xe8573a);
+      p.poly([3, 8, 8, 3, 13, 8], 0xff8a6a);
+      p.rect(3, 8, 10, 7, 0xf6e6bc);
+      p.rect(7, 10, 3, 5, 0x8a5628);
+      p.rect(4, 10, 2, 2, 0x7ec8ff);
+      p.rect(11, 2, 2, 3, 0x8a8a96);
+      p.outline(OL);
+    },
     scarecrow(p) {
       p.rect(7, 10, 2, 6, WOOD_D);
       p.rect(1, 8, 14, 2, WOOD);

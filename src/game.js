@@ -3,6 +3,7 @@ import * as C from './config.js';
 import { Grid } from './grid.js';
 import { stat, hasFlag } from './stats.js';
 import { SpatialHash } from './spatial.js';
+import { onHouseRemoved } from './villagers.js';
 import { initArsenal, initStructure, updateArsenal, refreshWindmills } from './arsenal.js';
 import { updateSpawns, updateEnemies, updateContact, updateFarmerFlow, makeEnemy } from './enemies.js';
 
@@ -189,6 +190,7 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
   game.removeStructure = (s, reason) => {
     const i = game.structures.indexOf(s);
     if (i < 0) return;
+    if (s.type === 'villager_house') onHouseRemoved(game, s);
     game.structures[i] = game.structures[game.structures.length - 1];
     game.structures.pop();
     game.grid.remove(s);
@@ -235,6 +237,8 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
   };
 
   game.refreshWindmills = () => refreshWindmills(game);
+  game.dropGemsAt = (x, y, v) => dropGems(game, x, y, v);
+  game.addXp = (v) => gainXp(game, v);
   initArsenal(game);
   game.grid.updateFlow();
   return game;

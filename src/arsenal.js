@@ -7,6 +7,7 @@
 // ・毎フレームの new・クロージャ生成を避けるため、forEach に渡す関数はモジュール直下に置き、共有変数で値を渡す。
 import * as C from './config.js';
 import { stat, hasFlag } from './stats.js';
+import { initVillager, updateVillager } from './villagers.js';
 
 const { TILE } = C;
 const MAX_PROJECTILES = 420; // これを超えると種・鎌・槍は出さない（弾の暴走を止める最後の砦）
@@ -190,6 +191,9 @@ export function initStructure(game, s) {
     case 'chili_tree':
       s.cd = 0.8 + stagger;
       s.data = lobState(0);
+      break;
+    case 'villager_house':
+      initVillager(game, s);
       break;
     case 'windmill':
       s.cd = stagger;
@@ -1052,6 +1056,9 @@ function updateStructureAttacks(game, dt) {
         break;
       case 'windmill':
         updateWindmill(game, A, s, dt);
+        break;
+      case 'villager_house':
+        updateVillager(game, A, s, sdt);
         break;
       case 'well':
         updateWell(game, A, s, dt);

@@ -155,6 +155,7 @@ export function createRenderer(canvas, sprites) {
   // 遅く光る・ゆっくり薄くなる系で使う一時の色
   let lastFill = '';
   let curGame = null;
+  let curNow = 0;
   const FLAME_COLORS = ['#fff7c2', '#ffd23f', '#ff9d3a', '#e8431f'];
 
   function spr(c, name, frame, x, y, flip, alpha, flash, scale, anchor, rot) {
@@ -532,6 +533,7 @@ export function createRenderer(canvas, sprites) {
   const K_STRUCT = 1;
   const K_ENEMY = 2;
   const K_FARMER = 3;
+  const K_VILLAGER = 4;
   let itCap = 1024;
   let itRef = new Array(itCap);
   let itKind = new Uint8Array(itCap);
@@ -632,6 +634,15 @@ export function createRenderer(canvas, sprites) {
     } else {
       spr(ctx, def.sprite, frame, e.x, y, e.flip, 1, flash, sc, 'foot', 0);
     }
+  }
+
+  function drawVillager(d) {
+    const frame = d.moving ? (d.walkT | 0) & 1 : 0;
+    const blink = d.hurtT > 0 && ((curNow * 18) | 0) % 2 === 1;
+    spr(ctx, 'villager', frame, d.x, d.y, d.flip, blink ? 0.3 : 1, d.hurtT > 0 ? 0.4 : 0, 1, 'foot', 0);
+    // 運んでいる粒（頭の上）
+    if (d.carry > 0) spr(ctx, d.carry >= 10 ? 'gem_l' : d.carry >= 3 ? 'gem_m' : 'gem_s', 0, d.x, d.y - 17, false, 1, 0, 1, 'center', 0);
+    if (d.hp < d.maxHp) hpBar(d.x, d.y - 20, 10, d.hp / d.maxHp);
   }
 
   function drawFarmer(f, now) {
@@ -1066,6 +1077,10 @@ export function createRenderer(canvas, sprites) {
       if (!def || !def.solid || !visible(s.x, s.y + TILE / 2)) continue;
       shadowPath(ctx, Math.round(s.x), Math.round(s.y + TILE / 2 - 1), 7);
     }
+    for (let i = 0; i < ss.length; i++) {
+      const s = ss[i];
+      if (s.type === 'villager_house' && s.data && s.data.alive && visible(s.data.x, s.data.y)) shadowPath(ctx, Math.round(s.data.x), Math.round(s.data.y - 1), 4);
+    }
     const f = game.farmer;
     shadowPath(ctx, Math.round(f.x), Math.round(f.y - 1), 5);
     const ps = game.projectiles;
@@ -1160,6 +1175,7 @@ export function createRenderer(canvas, sprites) {
       game = titleGame;
     }
     curGame = game;
+    curNow = now;
     updateCamera(game, now, isTitle);
     if (isTitle) updateTitle(now);
 
@@ -1308,6 +1324,7 @@ export function createRenderer(canvas, sprites) {
       const def = C.BUILDINGS[s.type];
       if (!def || !def.solid || !visible(s.x, s.y + TILE / 2)) continue;
       pushItem(K_STRUCT, s, structFootY(s));
+      if (s.type === 'villager_house' && s.data && s.data.alive && visible(s.data.x, s.data.y)) pushItem(K_VILLAGER, s, s.data.y);
     }
     for (let row = 0; row < rows; row++) {
       let i = rowHead[row];
@@ -1316,6 +1333,7 @@ export function createRenderer(canvas, sprites) {
         const ref = itRef[i];
         if (kind === K_ENEMY) drawEnemy(ref, now);
         else if (kind === K_STRUCT) drawStruct(ctx, ref, now);
+        else if (kind === K_VILLAGER) drawVillager(ref.data);
         else drawFarmer(ref, now);
         i = itNext[i];
       }
