@@ -46,6 +46,7 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
       pickupR: C.FARMER.pickup,
       hurtT: 0,
       invulnT: 0,
+      absorbT: 0,
       flip: false,
     },
     fieldHp: C.FIELD_HP.hp,
@@ -66,7 +67,6 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
     buildList: [],
     selected: 0,
     placeTarget: null,
-    placeRepeat: 0,
     weapons: {},
     buildingLv: {},
     farmerLv: { speed: 0, magnet: 0, vigor: 0 },
@@ -83,6 +83,8 @@ export function createGame({ debug = false, seed = 12345 } = {}) {
     spawn: { acc: 0, angle: rand() * 6.283, started: false, wave: 0, boss: 0, announced: {} },
     gemCombo: 0,
     gemComboT: 0,
+    gemFxCd: 0,
+    xpFloater: null,
     enclosed: false,
     onSfx: null,
   };
@@ -428,8 +430,8 @@ export function applyFarmerStats(game, heal) {
 }
 
 // ---- 更新 ----
-// move: {x,y}（-1..1）、placeHeld: 置くキーを押し続けているか
-export function updateGame(game, dt, move, placeHeld) {
+// move: {x,y}（-1..1）
+export function updateGame(game, dt, move) {
   if (game.over) return;
   game.frame++;
   game.cam.shake *= Math.exp(-9 * dt);
@@ -472,19 +474,13 @@ export function updateGame(game, dt, move, placeHeld) {
   f.y = _mv.y;
   if (f.hurtT > 0) f.hurtT -= dt;
   if (f.invulnT > 0) f.invulnT -= dt;
+  if (f.absorbT > 0) f.absorbT -= dt;
   if (f.regen > 0) game.healFarmer(f.regen * dt);
   if (game.fieldRegen > 0) game.healField(game.fieldRegen * dt);
   if (game.fieldHurtT > 0) game.fieldHurtT -= dt;
 
-  // 置く場所・押し続けで連続して置く
+  // 置く場所
   computeTarget(game);
-  if (placeHeld) {
-    game.placeRepeat -= dt;
-    if (game.placeRepeat <= 0) {
-      game.placeRepeat = 0.14;
-      if (game.placeTarget.ok) placeStructure(game);
-    }
-  } else game.placeRepeat = 0;
 
   // 敵
   updateSpawns(game, dt);
@@ -549,14 +545,35 @@ function checkEnclosed(game) {
   game.enclosed = enclosed;
 }
 
+function gemColor(sprite) {
+  if (sprite === 'gem_l') return '#df9cff';
+  if (sprite === 'gem_m') return '#7cc8ff';
+  return '#7dff9b';
+}
+
 function dropGems(game, x, y, xp) {
   let rest = xp;
   for (const gdef of C.GEMS) {
     while (rest >= gdef.v && game.gems.length < 600) {
       rest -= gdef.v;
       const a = game.rand() * 6.283;
-      const d = game.rand() * 8;
-      game.gems.push({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, v: gdef.v, sprite: gdef.sprite, t: 0, magnet: false });
+      const sp = 28 + game.rand() * 34;
+      game.gems.push({
+        x,
+        y,
+        px: x,
+        py: y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        z: 2,
+        vz: 55 + game.rand() * 35,
+        v: gdef.v,
+        sprite: gdef.sprite,
+        t: 0,
+        delay: 0.2,
+        magnet: false,
+        magT: 0,
+      });
     }
   }
   // 粒が上限で出せなかった分は、いちばん近い粒にまとめる（経験値を捨てない）
@@ -622,35 +639,99 @@ function updateGems(game, dt) {
     game.gemComboT -= dt;
     if (game.gemComboT <= 0) game.gemCombo = 0;
   }
+  if (game.gemFxCd > 0) game.gemFxCd -= dt;
   let leveled = false;
+  const damp = Math.exp(-7 * dt);
   for (let i = list.length - 1; i >= 0; i--) {
     const q = list[i];
     q.t += dt;
-    const dx = f.x - q.x;
-    const dy = f.y - q.y;
-    const d2 = dx * dx + dy * dy;
-    if (!q.magnet && d2 < pr2) q.magnet = true;
+    q.px = q.x;
+    q.py = q.y;
+    if (!q.magnet) {
+      if (q.z > 0 || q.vz !== 0) {
+        q.vz -= 260 * dt;
+        q.z += q.vz * dt;
+        if (q.z <= 0) {
+          if (q.vz < -24) {
+            q.z = 0;
+            q.vz = -q.vz * 0.35;
+          } else {
+            q.z = 0;
+            q.vz = 0;
+          }
+        }
+      }
+      if (q.vx !== 0 || q.vy !== 0) {
+        q.x += q.vx * dt;
+        q.y += q.vy * dt;
+        q.vx *= damp;
+        q.vy *= damp;
+        if (Math.abs(q.vx) < 0.5) q.vx = 0;
+        if (Math.abs(q.vy) < 0.5) q.vy = 0;
+      }
+      const dx = f.x - q.x;
+      const dy = f.y - 4 - q.y;
+      const d2 = dx * dx + dy * dy;
+      if (q.t >= q.delay && d2 < pr2) {
+        q.magnet = true;
+        q.magT = 0;
+        q.vx = 0;
+        q.vy = 0;
+      }
+    }
     if (q.magnet) {
+      q.magT += dt;
+      const dx = f.x - q.x;
+      const dy = f.y - 4 - q.y;
+      const d2 = dx * dx + dy * dy;
       const d = Math.sqrt(d2) || 1;
-      const sp = C.GEM_MAGNET_SPEED * (1 + Math.min(1, q.t / 2));
-      const step = Math.min(d, sp * dt);
-      q.x += (dx / d) * step;
-      q.y += (dy / d) * step;
-      if (d < 6) {
-        game.xp += q.v;
-        game.cost += q.v;
-        game.stats.picked += q.v;
-        game.gemCombo = Math.min(game.gemCombo + 1, 12);
-        game.gemComboT = 0.5;
-        game.sfx('gem', { pitch: game.gemCombo });
-        list[i] = list[list.length - 1];
-        list.pop();
-        while (game.xp >= game.xpNext) {
-          game.xp -= game.xpNext;
-          game.level++;
-          game.xpNext = C.xpToNext(game.level);
-          game.pendingLevelUps++;
-          leveled = true;
+      if (q.magT < 0.07) {
+        q.x -= (dx / d) * 32 * dt;
+        q.y -= (dy / d) * 32 * dt;
+        q.z += (5 - q.z) * Math.min(1, 14 * dt);
+      } else {
+        const sp = C.GEM_MAGNET_SPEED * (0.9 + Math.min(1.6, (q.magT - 0.07) * 4));
+        const step = Math.min(d, sp * dt);
+        q.x += (dx / d) * step;
+        q.y += (dy / d) * step;
+        q.z += (4 - q.z) * Math.min(1, 10 * dt);
+        if (d < 7) {
+          game.xp += q.v;
+          game.cost += q.v;
+          game.stats.picked += q.v;
+          game.gemCombo = Math.min(game.gemCombo + 1, 12);
+          game.gemComboT = 0.5;
+          game.sfx('gem', { pitch: game.gemCombo });
+          const col = gemColor(q.sprite);
+          f.absorbT = 0.16;
+          game.fx.burst(f.x, f.y - 6, 4, { colors: [col, '#ffffff'], speed: 48, life: 0.28, size: 1 });
+          if (game.gemFxCd <= 0) {
+            game.gemFxCd = 0.09;
+            game.fx.effect('absorb', f.x, f.y - 6, 13, 0.24, { color: col, rot: game.rand() * 1.57 });
+          }
+          const xf = game.xpFloater;
+          if (xf && xf.t < 0.45 && game.floaters.includes(xf)) {
+            xf.xpAmt += q.v;
+            xf.text = '+' + xf.xpAmt + ' XP';
+            xf.color = col;
+            xf.x = f.x;
+            xf.y = f.y - 16;
+            xf.t = 0;
+          } else {
+            if (game.floaters.length >= C.FEEL.maxFloaters + 4) game.floaters.shift();
+            const nxf = { x: f.x, y: f.y - 16, text: '+' + q.v + ' XP', color: col, t: 0, life: 0.75, xpAmt: q.v };
+            game.floaters.push(nxf);
+            game.xpFloater = nxf;
+          }
+          list[i] = list[list.length - 1];
+          list.pop();
+          while (game.xp >= game.xpNext) {
+            game.xp -= game.xpNext;
+            game.level++;
+            game.xpNext = C.xpToNext(game.level);
+            game.pendingLevelUps++;
+            leveled = true;
+          }
         }
       }
     }
@@ -691,6 +772,7 @@ function updateParticles(game, dt) {
     fl.t += dt;
     fl.y -= 18 * dt;
     if (fl.t >= fl.life) {
+      if (fl === game.xpFloater) game.xpFloater = null;
       fs[i] = fs[fs.length - 1];
       fs.pop();
     }

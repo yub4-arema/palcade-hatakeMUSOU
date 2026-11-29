@@ -218,7 +218,7 @@ export function updateSpawns(game, dt) {
   if (!sp.started) {
     sp.started = true;
     const a = game.rand() * 6.283;
-    for (let i = 0; i < 3; i++) spawnOne(game, 'boar', a, 0.5);
+    for (let i = 0; i < 2; i++) spawnOne(game, 'boar', a, 0.5);
   }
   sp.angle += S.ringTurn * dt;
   // ふだんの湧き

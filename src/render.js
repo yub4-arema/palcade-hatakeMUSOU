@@ -25,6 +25,7 @@ const CAM_FOLLOW = 7; // カメラ追従の速さ（大きいほど速い）
 const CLOUD_TILE = 384;
 const CROP_ROWS = 4; // 畑のうね（作物の行）。行と行の間は土のまま
 const CROP_TYPES = ['crop_cabbage', 'crop_carrot', 'crop_pumpkin', 'crop_carrot'];
+const GEM_COLORS = { gem_s: '#7dff9b', gem_m: '#7cc8ff', gem_l: '#df9cff' };
 
 // ---- 小さな道具 ----
 function mulberry32(seed) {
@@ -610,7 +611,8 @@ export function createRenderer(canvas, sprites) {
   function drawFarmer(f, now) {
     const blink = (f.hurtT > 0 || f.invulnT > 0) && ((now * 18) | 0) % 2 === 1;
     const frame = f.moving ? (f.walkT | 0) & 1 : 0;
-    spr(ctx, 'player', frame, f.x, f.y, f.flip, blink ? 0.3 : 1, 0, 1, 'foot', 0);
+    const absorbFlash = f.absorbT > 0 ? Math.min(0.45, f.absorbT * 2.5) : 0;
+    spr(ctx, 'player', frame, f.x, f.y, f.flip, blink ? 0.3 : 1, absorbFlash, 1, 'foot', 0);
   }
 
   function hpBar(cx, top, w, ratio) {
@@ -831,6 +833,33 @@ export function createRenderer(canvas, sprites) {
     lastFill = '';
   }
 
+  function fxAbsorb(fx, u, game) {
+    const f = game && game.farmer;
+    const cx = Math.round(f ? f.x : fx.x);
+    const cy = Math.round((f ? f.y : fx.y) - 6);
+    const e = easeOut(u);
+    const R = Math.max(2, Math.round(fx.r * (1 - e * 0.85)));
+    const a = u < 0.2 ? u / 0.2 : 1 - (u - 0.2) / 0.8;
+    ctx.globalAlpha = a * 0.85;
+    ctx.fillStyle = fx.color || '#7dff9b';
+    ctx.beginPath();
+    ringPath(ctx, cx, cy, R, Math.max(0, R - 1));
+    ctx.fill();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    const d = fx.r * (1 - e);
+    for (let k = 0; k < 4; k++) {
+      const ang = (fx.rot || 0) + k * 1.5708;
+      const px = Math.round(cx + Math.cos(ang) * d);
+      const py = Math.round(cy + Math.sin(ang) * d);
+      ctx.rect(px, py, 1, 1);
+    }
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    lastFill = '';
+  }
+
   function drawEffect(fx, game) {
     const dur = fx.dur > 0 ? fx.dur : 0.3;
     const u = clamp(fx.t / dur, 0, 1);
@@ -855,6 +884,9 @@ export function createRenderer(canvas, sprites) {
         break;
       case 'splash':
         fxSplash(fx, u);
+        break;
+      case 'absorb':
+        fxAbsorb(fx, u, game);
         break;
       default:
         break;
@@ -896,7 +928,7 @@ export function createRenderer(canvas, sprites) {
     for (let i = 0; i < gems.length; i++) {
       const g = gems[i];
       if (!visible(g.x, g.y + 4)) continue;
-      shadowPath(ctx, Math.round(g.x), Math.round(g.y + 2), spriteW(g.sprite) * 0.38);
+      shadowPath(ctx, Math.round(g.x), Math.round(g.y + 2), Math.max(1, spriteW(g.sprite) * 0.38 - (g.z || 0) * 0.12));
     }
     const es = game.enemies;
     for (let i = 0; i < es.length; i++) {
@@ -1051,10 +1083,32 @@ export function createRenderer(canvas, sprites) {
     for (let i = 0; i < gems.length; i++) {
       const g = gems[i];
       if (!visible(g.x, g.y + 4)) continue;
+      const lift = Math.round(g.z || 0);
+      const gy = g.y - 1 - lift;
+      if (g.magnet && g.magT >= 0.06) {
+        let tx = (g.px !== undefined ? g.px : g.x) - g.x;
+        let ty = (g.py !== undefined ? g.py : g.y) - g.y;
+        const tl = Math.hypot(tx, ty);
+        if (tl > 0.2) {
+          const span = Math.min(13, tl * 2.5 + 3);
+          tx = (tx / tl) * span;
+          ty = (ty / tl) * span;
+          const col = GEM_COLORS[g.sprite] || '#7dff9b';
+          for (let k = 1; k <= 3; k++) {
+            const u = k / 3;
+            ctx.globalAlpha = 0.85 - k * 0.22;
+            ctx.fillStyle = k === 1 ? '#ffffff' : col;
+            const sz = k === 3 ? 1 : 2;
+            ctx.fillRect(Math.round(g.x + tx * u - sz * 0.5), Math.round(gy + ty * u - sz * 0.5), sz, sz);
+          }
+          ctx.globalAlpha = 1;
+          lastFill = '';
+        }
+      }
       const ph = g.x * 0.37 + g.y * 0.21;
-      const bob = Math.round(Math.sin(now * 4 + ph));
-      const frame = mod(now * 1.6 + ph, 1) < 0.22 ? 1 : 0;
-      spr(ctx, g.sprite, frame, g.x, g.y - 1 + bob, false, 1, 0, 1, 'center', 0);
+      const bob = lift > 0 || g.magnet ? 0 : Math.round(Math.sin(now * 4 + ph));
+      const frame = g.magnet ? (((now * 16) | 0) & 1) : mod(now * 1.6 + ph, 1) < 0.22 ? 1 : 0;
+      spr(ctx, g.sprite, frame, g.x, gy + bob, false, 1, 0, 1, 'center', 0);
     }
 
     // ---- Y ソート：立つ設置物・敵・農家 ----

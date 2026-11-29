@@ -101,10 +101,7 @@ const input = createInput({
       else if (state === 'pause') resume();
     },
     onPlaceDown: () => {
-      if (state === 'play') {
-        placeStructure(game);
-        game.placeRepeat = 0.3;
-      }
+      if (state === 'play') placeStructure(game);
     },
     onSelect: handlers.onSelect,
     onSelectIndex: (i) => {
@@ -366,7 +363,7 @@ function frame(now) {
       funnel.moved = true;
       analytics.logOnboardingFunnelStep(3, 'Moved');
     }
-    for (let k = 0; k < debugSpeed && !game.over; k++) updateGame(game, dt, mv, input.placeHeld);
+    for (let k = 0; k < debugSpeed && !game.over; k++) updateGame(game, dt, mv);
     audio.setIntensity(Math.min(1, game.t / 900));
     if (game.pendingLevelUps > 0 && !game.over) {
       processEvents();

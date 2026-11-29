@@ -781,6 +781,9 @@ button:focus-visible {
 .bar-xp .fill {
   transition: width 0.2s steps(4, end);
 }
+.bar-xp .track.gain {
+  animation: xp-gain 0.28s steps(4, end);
+}
 .lv {
   --n: 2px;
   justify-self: stretch;
@@ -2090,6 +2093,20 @@ button:focus-visible {
     transform: scale(1);
   }
 }
+@keyframes xp-gain {
+  0% {
+    filter: brightness(1);
+    transform: scaleY(1);
+  }
+  35% {
+    filter: brightness(1.55);
+    transform: scaleY(1.22);
+  }
+  100% {
+    filter: brightness(1);
+    transform: scaleY(1);
+  }
+}
 @keyframes wiggle {
   0%,
   100% {
@@ -2247,6 +2264,7 @@ button:focus-visible {
   .lv.pop,
   .wslot.pop,
   .cost.bump,
+  .bar-xp .track.gain,
   .hint.in,
   .levelup.enter .lu-head,
   .levelup.enter .card,

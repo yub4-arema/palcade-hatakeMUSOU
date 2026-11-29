@@ -396,23 +396,24 @@ export function createUI({ text, sprites, handlers, root }) {
   stickZone.addEventListener('pointerup', stickEnd);
   stickZone.addEventListener('pointercancel', stickEnd);
   stickZone.addEventListener('lostpointercapture', stickEnd);
+  window.addEventListener('pointerup', stickEnd);
+  window.addEventListener('pointercancel', stickEnd);
 
-  /** 押している間だけ光るボタン。repeat>0 なら押し続けでくり返す（秒） */
-  function holdButton(b, onDown, repeatMs) {
+  /** 押したときだけ反応して、離すまで光るボタン（長押しでの連続発動はしない） */
+  function pressButton(b, onDown) {
     let id = null;
-    let timer = 0;
     const stop = (e) => {
       if (e && e.pointerId !== id) return;
+      const prev = id;
       id = null;
-      b.classList.remove('down');
-      if (timer) {
-        clearTimeout(timer);
-        timer = 0;
+      if (prev !== null) {
+        try {
+          b.releasePointerCapture(prev);
+        } catch (err) {
+          /* すでに外れている */
+        }
       }
-    };
-    const tick = () => {
-      onDown();
-      timer = setTimeout(tick, repeatMs);
+      b.classList.remove('down');
     };
     b.addEventListener('pointerdown', (e) => {
       if (id !== null) return;
@@ -426,16 +427,17 @@ export function createUI({ text, sprites, handlers, root }) {
       }
       b.classList.add('down');
       onDown();
-      if (repeatMs) timer = setTimeout(tick, 320);
     });
     b.addEventListener('pointerup', stop);
     b.addEventListener('pointercancel', stop);
     b.addEventListener('lostpointercapture', stop);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
     b.addEventListener('contextmenu', (e) => e.preventDefault());
     return stop;
   }
-  const stopPlace = holdButton(placeBtn, () => h.onPlace && h.onPlace(), 300);
-  const stopRemove = holdButton(removeBtn, () => h.onRemove && h.onRemove(), 0);
+  const stopPlace = pressButton(placeBtn, () => h.onPlace && h.onPlace());
+  const stopRemove = pressButton(removeBtn, () => h.onRemove && h.onRemove());
   function releaseTouch() {
     stickReset();
     stopPlace();
@@ -644,6 +646,7 @@ export function createUI({ text, sprites, handlers, root }) {
     field: -1,
     fieldN: -1,
     xp: -1,
+    picked: -1,
     level: -1,
     time: -1,
     cost: -1,
@@ -877,6 +880,12 @@ export function createUI({ text, sprites, handlers, root }) {
       if (xpP !== L.xp) {
         L.xp = xpP;
         xpFill.style.width = xpP + '%';
+      }
+      const picked = game.stats.picked || 0;
+      if (picked !== L.picked) {
+        const up = L.picked !== -1 && picked > L.picked;
+        L.picked = picked;
+        if (up) restartAnim(xpTrack, 'gain');
       }
       if (game.level !== L.level) {
         const first = L.level === -1;
