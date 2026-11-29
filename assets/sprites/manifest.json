@@ -1,1 +1,270 @@
-{}
+{
+  "player": {
+    "src": "player.png",
+    "frames": 2
+  },
+  "boar": {
+    "src": "boar.png",
+    "frames": 2
+  },
+  "crow": {
+    "src": "crow.png",
+    "frames": 2
+  },
+  "mole": {
+    "src": "mole.png",
+    "frames": 2
+  },
+  "beaver": {
+    "src": "beaver.png",
+    "frames": 2
+  },
+  "turnip_ghost": {
+    "src": "turnip_ghost.png",
+    "frames": 2
+  },
+  "pumpkin_ghost": {
+    "src": "pumpkin_ghost.png",
+    "frames": 2
+  },
+  "boss_boar": {
+    "src": "boss_boar.png",
+    "frames": 2
+  },
+  "wood_fence": {
+    "src": "wood_fence.png",
+    "frames": 2
+  },
+  "scarecrow": {
+    "src": "scarecrow.png",
+    "frames": 1
+  },
+  "sprinkler": {
+    "src": "sprinkler.png",
+    "frames": 1
+  },
+  "beehive": {
+    "src": "beehive.png",
+    "frames": 1
+  },
+  "well": {
+    "src": "well.png",
+    "frames": 1
+  },
+  "thorns": {
+    "src": "thorns.png",
+    "frames": 1
+  },
+  "pumpkin_bomb": {
+    "src": "pumpkin_bomb.png",
+    "frames": 2
+  },
+  "bee": {
+    "src": "bee.png",
+    "frames": 2
+  },
+  "hoe": {
+    "src": "hoe.png",
+    "frames": 1
+  },
+  "sickle": {
+    "src": "sickle.png",
+    "frames": 1
+  },
+  "pitchfork": {
+    "src": "pitchfork.png",
+    "frames": 1
+  },
+  "fertilizer": {
+    "src": "fertilizer.png",
+    "frames": 1
+  },
+  "seed": {
+    "src": "seed.png",
+    "frames": 1
+  },
+  "gem_s": {
+    "src": "gem_s.png",
+    "frames": 2
+  },
+  "gem_m": {
+    "src": "gem_m.png",
+    "frames": 2
+  },
+  "gem_l": {
+    "src": "gem_l.png",
+    "frames": 2
+  },
+  "grass_tile": {
+    "src": "grass_tile.png",
+    "frames": 1
+  },
+  "soil_tile": {
+    "src": "soil_tile.png",
+    "frames": 1
+  },
+  "crop_cabbage": {
+    "src": "crop_cabbage.png",
+    "frames": 2
+  },
+  "crop_carrot": {
+    "src": "crop_carrot.png",
+    "frames": 2
+  },
+  "crop_pumpkin": {
+    "src": "crop_pumpkin.png",
+    "frames": 2
+  },
+  "field_fence_h": {
+    "src": "field_fence_h.png",
+    "frames": 1
+  },
+  "field_fence_v": {
+    "src": "field_fence_v.png",
+    "frames": 1
+  },
+  "field_fence_corner": {
+    "src": "field_fence_corner.png",
+    "frames": 1
+  },
+  "forest_tile": {
+    "src": "forest_tile.png",
+    "frames": 1
+  },
+  "decor_flower": {
+    "src": "decor_flower.png",
+    "frames": 1
+  },
+  "decor_rock": {
+    "src": "decor_rock.png",
+    "frames": 1
+  },
+  "decor_stump": {
+    "src": "decor_stump.png",
+    "frames": 1
+  },
+  "decor_bush": {
+    "src": "decor_bush.png",
+    "frames": 1
+  },
+  "corn_turret": {
+    "src": "corn_turret.png",
+    "frames": 1
+  },
+  "chili_tree": {
+    "src": "chili_tree.png",
+    "frames": 1
+  },
+  "windmill": {
+    "src": "windmill.png",
+    "frames": 1
+  },
+  "windmill_blades": {
+    "src": "windmill_blades.png",
+    "frames": 1
+  },
+  "tomato": {
+    "src": "tomato.png",
+    "frames": 1
+  },
+  "tomato_puddle": {
+    "src": "tomato_puddle.png",
+    "frames": 1
+  },
+  "petal": {
+    "src": "petal.png",
+    "frames": 1
+  },
+  "sunflower": {
+    "src": "sunflower.png",
+    "frames": 1
+  },
+  "chili": {
+    "src": "chili.png",
+    "frames": 1
+  },
+  "chili_fruit": {
+    "src": "chili_fruit.png",
+    "frames": 1
+  },
+  "corn_kernel": {
+    "src": "corn_kernel.png",
+    "frames": 1
+  },
+  "rain_cloud": {
+    "src": "rain_cloud.png",
+    "frames": 2
+  },
+  "watering_can": {
+    "src": "watering_can.png",
+    "frames": 1
+  },
+  "evo_wood_fence": {
+    "src": "evo_wood_fence.png",
+    "frames": 2
+  },
+  "evo_scarecrow": {
+    "src": "evo_scarecrow.png",
+    "frames": 1
+  },
+  "evo_sprinkler": {
+    "src": "evo_sprinkler.png",
+    "frames": 1
+  },
+  "evo_beehive": {
+    "src": "evo_beehive.png",
+    "frames": 1
+  },
+  "evo_well": {
+    "src": "evo_well.png",
+    "frames": 1
+  },
+  "evo_thorns": {
+    "src": "evo_thorns.png",
+    "frames": 1
+  },
+  "evo_pumpkin_bomb": {
+    "src": "evo_pumpkin_bomb.png",
+    "frames": 2
+  },
+  "evo_corn_turret": {
+    "src": "evo_corn_turret.png",
+    "frames": 1
+  },
+  "evo_chili_tree": {
+    "src": "evo_chili_tree.png",
+    "frames": 1
+  },
+  "evo_windmill": {
+    "src": "evo_windmill.png",
+    "frames": 1
+  },
+  "evo_windmill_blades": {
+    "src": "evo_windmill_blades.png",
+    "frames": 1
+  },
+  "queen_bee": {
+    "src": "queen_bee.png",
+    "frames": 2
+  },
+  "evo_hoe": {
+    "src": "evo_hoe.png",
+    "frames": 1
+  },
+  "evo_sickle": {
+    "src": "evo_sickle.png",
+    "frames": 1
+  },
+  "evo_pitchfork": {
+    "src": "evo_pitchfork.png",
+    "frames": 1
+  },
+  "evo_fertilizer": {
+    "src": "evo_fertilizer.png",
+    "frames": 1
+  },
+  "key_art": {
+    "src": "key_art.png",
+    "frames": 1
+  }
+}
