@@ -62,3 +62,6 @@
 - ユーザーが作った画像（GitHub の palcade-hatakeMUSOU-sprites.zip）を取り込んだ：assets/sprites/ の 66 枚＋key_art.png、manifest.json、一番上の thumbnail.png（1536×960）
 - ドット数はすべて image-requests.md の指定どおり。プレビューで仮の絵から差し替わり、コンソールの警告・エラーなし
 - 追加分（新しい武器・設置物・進化）の絵は、まだその機能がないので画面には出ない（読み込みだけされる）
+
+## 2026-11-29（サムネイル更新）
+- ユーザーがくれた絵で thumbnail.png を差し替えた（2000×1342 を中央で 16:10・1536×960 に切り出し）
