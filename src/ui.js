@@ -325,9 +325,16 @@ export function createUI({ text, sprites, handlers, root }) {
   const prevBtn = playButton(buildBar, 'abtn abtn-prev');
   iconEl(prevBtn, 'ico-b', 'ui', 'left');
   bindAttr(prevBtn, 'aria-label', 'touch.prev');
-  const keyQ = el('span', 'keycap kc-q', buildBar, 'Q');
+  // Q / E：クリックすると並びを 3 つずつ送る（選んでいる物は変えない）。キーボードの Q / E は 1 つずつ選ぶ
+  const keyQ = playButton(buildBar, 'keycap kc-q');
+  el('span', 'kc-arrow', keyQ, '‹');
+  el('span', 'kc-key', keyQ, 'Q');
+  const keyQn = el('span', 'kc-more', keyQ, '');
   const buildList = el('div', 'buildlist', buildBar);
-  const keyE = el('span', 'keycap kc-e', buildBar, 'E');
+  const keyE = playButton(buildBar, 'keycap kc-e');
+  el('span', 'kc-key', keyE, 'E');
+  el('span', 'kc-arrow', keyE, '›');
+  const keyEn = el('span', 'kc-more', keyE, '');
   const nextBtn = playButton(buildBar, 'abtn abtn-next');
   iconEl(nextBtn, 'ico-b', 'ui', 'right');
   bindAttr(nextBtn, 'aria-label', 'touch.next');
@@ -336,6 +343,13 @@ export function createUI({ text, sprites, handlers, root }) {
   prevBtn.addEventListener('click', () => h.onSelect && h.onSelect(-1));
   nextBtn.addEventListener('click', () => h.onSelect && h.onSelect(1));
   const buildSlots = [];
+  // 入りきらないときは、見せる範囲（winStart〜winEnd）だけ並べる
+  let winStart = 0;
+  let winEnd = 0;
+  let winCap = 0;
+  const PAGE = 3;
+  keyQ.addEventListener('click', () => pageBuilds(-1));
+  keyE.addEventListener('click', () => pageBuilds(1));
   for (let i = 0; i < BUILD_ORDER.length; i++) {
     const b = playButton(buildList, 'slot px');
     b.hidden = true;
@@ -351,6 +365,63 @@ export function createUI({ text, sprites, handlers, root }) {
     });
     buildSlots.push({ el: b, ic, idx, lv, price, priceN: -1, type: null, aff: null, sel: false, lvN: 0 });
   }
+
+  // 見せる範囲を決める（並び・選択・画面の大きさが変わったときだけ）
+  let winKey = '';
+  let winSel = -1;
+  let curN = 0;
+  function measureCap(n) {
+    // いったん全部出して、入りきるか測る
+    for (let i = 0; i < n; i++) buildSlots[i].el.style.display = '';
+    buildList.scrollLeft = 0;
+    if (n <= 1 || buildList.scrollWidth <= buildList.clientWidth + 1) return n;
+    const cs = getComputedStyle(buildList);
+    const gap = parseFloat(cs.columnGap) || 8;
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const slotW = buildSlots[0].el.offsetWidth + gap;
+    return Math.max(1, Math.floor((buildList.clientWidth - padX + gap) / slotW));
+  }
+  function applyWindow(n) {
+    winStart = Math.max(0, Math.min(winStart, n - winCap));
+    winEnd = Math.min(n, winStart + winCap);
+    for (let i = 0; i < n; i++) buildSlots[i].el.style.display = i >= winStart && i < winEnd ? '' : 'none';
+    const l = winStart;
+    const r = Math.max(0, n - winEnd);
+    keyQn.textContent = l > 0 ? '+' + l : '';
+    keyEn.textContent = r > 0 ? '+' + r : '';
+    keyQ.classList.toggle('off', l <= 0);
+    keyE.classList.toggle('off', r <= 0);
+    renderMore();
+  }
+  function layoutBuildWindow(n, sel, force) {
+    const key = n + ',' + window.innerWidth + 'x' + window.innerHeight;
+    if (force || key !== winKey) {
+      winKey = key;
+      winCap = measureCap(n);
+      winSel = -1;
+    }
+    else if (sel === winSel) return;
+    // 選んだ物が見えていなければ、見える所まで並びを動かす
+    winSel = sel;
+    if (sel < winStart) winStart = sel;
+    else if (sel >= winStart + winCap) winStart = sel - winCap + 1;
+    applyWindow(n);
+  }
+  function pageBuilds(dir) {
+    if (curN <= winCap) return;
+    winStart += dir * PAGE;
+    applyWindow(curN);
+    sfx('ui_click');
+  }
+  function renderMore() {
+    keyQ.setAttribute('aria-label', text.t('hud.moreLeft', { n: winStart }));
+    keyE.setAttribute('aria-label', text.t('hud.moreRight', { n: Math.max(0, curN - winEnd) }));
+  }
+  binds.push(renderMore);
+  window.addEventListener('resize', () => {
+    winKey = '';
+  });
+
 
   // ============================================================
   // タッチ操作
@@ -785,7 +856,10 @@ export function createUI({ text, sprites, handlers, root }) {
       s.sel = false;
       s.lvN = 0;
       s.el.hidden = true;
+      s.el.style.display = '';
     }
+    winKey = '';
+    winStart = 0;
     for (const w of weaponSlots) {
       w.lv = 0;
       w.el.hidden = true;
@@ -1101,7 +1175,7 @@ export function createUI({ text, sprites, handlers, root }) {
         if (sel !== s.sel) {
           s.sel = sel;
           s.el.classList.toggle('sel', sel);
-          if (sel) scrollSlotIntoView(s.el);
+
         }
         if (lv !== s.lvN) {
           s.lvN = lv;
@@ -1114,6 +1188,8 @@ export function createUI({ text, sprites, handlers, root }) {
         L.n = n;
         buildBar.classList.toggle('single', n <= 1);
       }
+      curN = n;
+      layoutBuildWindow(n, game.selected, false);
       // 持っている武器
       for (let i = 0; i < weaponSlots.length; i++) {
         const w = weaponSlots[i];
@@ -1168,14 +1244,6 @@ export function createUI({ text, sprites, handlers, root }) {
       return anyOverlay();
     },
   };
-
-  function scrollSlotIntoView(slot) {
-    const l = slot.offsetLeft;
-    const r = l + slot.offsetWidth;
-    const pad = 6;
-    if (l - pad < buildList.scrollLeft) buildList.scrollLeft = Math.max(0, l - pad);
-    else if (r + pad > buildList.scrollLeft + buildList.clientWidth) buildList.scrollLeft = r + pad - buildList.clientWidth;
-  }
 
   // ---- キーボード（3択だけ。Esc/P は main の担当） ----
   window.addEventListener('keydown', (e) => {

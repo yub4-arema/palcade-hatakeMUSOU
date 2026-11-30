@@ -1086,7 +1086,48 @@ button:focus-visible {
 }
 .buildbar .keycap {
   flex: none;
-  pointer-events: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 42px;
+  align-self: stretch;
+  margin: 8px 0 10px;
+  padding: 4px 2px 8px;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+/* Q / E のボタン：押すと並びを 3 つ送る。送る先が無いときは矢印を薄く */
+.buildbar .keycap:hover {
+  background: var(--straw-l);
+}
+.buildbar .keycap:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 0 0 2px var(--ink), inset 0 -2px 0 0 var(--cream-d);
+}
+.kc-arrow {
+  font-size: 26px;
+  line-height: 0.8;
+}
+.kc-q .kc-arrow {
+  order: -1;
+}
+.keycap.off .kc-arrow {
+  opacity: 0.2;
+}
+.kc-more {
+  padding: 1px 4px 2px;
+  font-size: 11px;
+  line-height: 1.1;
+  color: var(--white);
+  background: var(--ink);
+  white-space: nowrap;
+}
+.kc-more:empty {
+  display: none;
 }
 
 .abtn {
@@ -1130,6 +1171,7 @@ button:focus-visible {
 .slot-idx {
   display: none;
 }
+
 
 .slot {
   --u: 2px;
