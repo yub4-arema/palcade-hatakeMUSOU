@@ -373,6 +373,13 @@ export function createUI({ text, sprites, handlers, root }) {
   let stickOx = 0;
   let stickOy = 0;
   let stickR = 56;
+  // 短いタップは「置く場所の選択」にする（スティックの領域は画面の左 60% あり、キャンバスへタップが届かないため）
+  const TAP_MAX_MOVE = 12;
+  const TAP_MAX_MS = 400;
+  let tapX = 0;
+  let tapY = 0;
+  let tapAt = 0;
+  let tapMoved = false;
   function stickReset() {
     touch.x = 0;
     touch.y = 0;
@@ -400,6 +407,10 @@ export function createUI({ text, sprites, handlers, root }) {
     stickR = Math.max(40, Math.min(66, Math.min(window.innerWidth, window.innerHeight) * 0.12));
     stickOx = e.clientX;
     stickOy = e.clientY;
+    tapX = e.clientX;
+    tapY = e.clientY;
+    tapAt = performance.now();
+    tapMoved = false;
     stickRing.style.width = stickRing.style.height = stickR * 2 + 'px';
     stickRing.style.transform = `translate(${stickOx - stickR}px, ${stickOy - stickR}px)`;
     stickRing.classList.add('on');
@@ -410,6 +421,7 @@ export function createUI({ text, sprites, handlers, root }) {
   stickZone.addEventListener('pointermove', (e) => {
     if (e.pointerId !== stickId) return;
     e.preventDefault();
+    if (Math.hypot(e.clientX - tapX, e.clientY - tapY) > TAP_MAX_MOVE) tapMoved = true;
     let dx = e.clientX - stickOx;
     let dy = e.clientY - stickOy;
     const len = Math.hypot(dx, dy);
@@ -438,7 +450,12 @@ export function createUI({ text, sprites, handlers, root }) {
     if (e.pointerId !== stickId) return;
     stickReset();
   };
-  stickZone.addEventListener('pointerup', stickEnd);
+  stickZone.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== stickId) return;
+    const isTap = !tapMoved && performance.now() - tapAt <= TAP_MAX_MS;
+    stickEnd(e);
+    if (isTap && h.onTap) h.onTap(e.clientX, e.clientY);
+  });
   stickZone.addEventListener('pointercancel', stickEnd);
   stickZone.addEventListener('lostpointercapture', stickEnd);
   window.addEventListener('pointerup', stickEnd);

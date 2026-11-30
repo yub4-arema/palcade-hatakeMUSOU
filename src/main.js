@@ -104,6 +104,7 @@ const handlers = {
     updateAim();
     if (state === 'play') removeFacing(game);
   },
+  onTap: (cx, cy) => selectAimAt(cx, cy),
   onMute: () => {
     const m = audio.toggleMute();
     ui.setMuted(m);
@@ -133,16 +134,17 @@ const input = createInput({
       if (state === 'play') selectBuildIndex(game, i);
     },
     onRemove: handlers.onRemove,
-    onTap: (cx, cy) => {
-      if (state !== 'play') return;
-      // タップした場所はワールドに固定（農家が離れたら範囲の縁に寄せる）
-      aimMode = 'tap';
-      renderer.screenToWorld(cx, cy, game.aim);
-      game.aim.on = true;
-    },
+    onTap: (cx, cy) => selectAimAt(cx, cy),
   },
 });
 let aimMode = 'mouse';
+// タップした場所はワールドに固定（農家が離れたら範囲の縁に寄せる）
+function selectAimAt(cx, cy) {
+  if (state !== 'play') return;
+  aimMode = 'tap';
+  renderer.screenToWorld(cx, cy, game.aim);
+  game.aim.on = true;
+}
 function updateAim() {
   if (!game) return;
   if (input.mouse.moved) {
