@@ -709,11 +709,13 @@ function updateLobWeapon(game, A, f, dt, S, WK, kind) {
 function throwLob(game, A, S, ox, oy, group, key, kind) {
   const D = group === 'weapon' ? C.WEAPONS[key] : C.BUILDINGS[key];
   const r = stat(game, group, key, kind === 'tomato' ? 'puddleR' : 'r');
+  // 設置物（とうがらしの木）は見張り台の射程アップが効く
+  const range = group === 'building' ? stat(game, group, key, 'range') : D.range;
   _cx = ox;
   _cy = oy;
-  _cr = D.range;
+  _cr = range;
   _candN = 0;
-  game.enemyHash.forEach(ox, oy, D.range, candCb);
+  game.enemyHash.forEach(ox, oy, range, candCb);
   if (_candN === 0) return;
   // 候補をまびいて、まわりの敵がいちばん多い敵を選ぶ
   const stride = _candN > 18 ? Math.ceil(_candN / 18) : 1;
@@ -792,7 +794,7 @@ function updateBomb(game, p, dt) {
       game.fx.shake(1.5);
       game.sfx('splat');
     } else {
-      explode(game, p.x, p.y, p.r, p.dmg, 60);
+      explode(game, p.x, p.y, p.r, p.dmg, 60, p.grp === 'building');
       if (p.kind === 'fruit' && p.fl === 1) addPuddle(game, p.x, p.y, p.r * 0.8, 4, p.dmg * 0.3, 1);
     }
     return true;
@@ -1015,11 +1017,12 @@ function areaHit(game, x, y, r, dmg, knock) {
   _knock = knock;
   game.enemyHash.forEach(x, y, r + 14, boomCb);
 }
-function explode(game, x, y, r, dmg, knock) {
+// quiet: 設置物の爆発（とうがらしの木・カボチャ爆弾）は画面を揺らさない（たくさん置くと揺れっぱなしになるため）
+function explode(game, x, y, r, dmg, knock, quiet) {
   areaHit(game, x, y, r, dmg, knock);
   game.fx.effect('explosion', x, y, r, 0.45);
   game.fx.burst(x, y - 2, 10, { colors: ['#ffe45e', '#ff9d3a', '#8a5a2b', '#5b3a1a'], speed: 90, life: 0.5, size: 2, grav: 60 });
-  game.fx.shake(C.FEEL.shakeBoom);
+  if (!quiet) game.fx.shake(C.FEEL.shakeBoom);
   game.sfx('explode');
 }
 
@@ -1397,7 +1400,7 @@ function updatePumpkin(game, A, s, dt) {
         d.fuse = -1;
         d.cool = 5;
       } else game.removeStructure(s, 'used');
-      explode(game, s.x, s.y, stat(game, 'building', BK, 'r'), stat(game, 'building', BK, 'dmg'), 80);
+      explode(game, s.x, s.y, stat(game, 'building', BK, 'r'), stat(game, 'building', BK, 'dmg'), 80, true);
     }
     return;
   }
@@ -1417,7 +1420,13 @@ function maxHpCb(e) {
   if (e.dead) return;
   if (!_hpBest || e.hp > _hpBest.hp) _hpBest = e;
 }
+// 向きの番号：0=右 1=右下 2=下 3=左下 4=左 5=左上 6=上 7=右上
+function aimDir8(dx, dy) {
+  const a = Math.atan2(dy, dx);
+  return ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+}
 function updateCornTurret(game, A, s, dt) {
+  if (s.recoil > 0) s.recoil = Math.max(0, s.recoil - dt * 8);
   s.cd -= dt;
   if (s.cd > 0) return;
   const BK = 'corn_turret';
@@ -1431,6 +1440,8 @@ function updateCornTurret(game, A, s, dt) {
     s.cd = 0.12 + (s.id % 5) * 0.01;
     return;
   }
+  // 砲身を狙う敵の方へ（8方向）
+  s.aimDir = aimDir8(e.x - s.x, e.y - (s.y - 3));
   if (!canShoot(game)) {
     s.cd = 0.1;
     return;
@@ -1439,17 +1450,18 @@ function updateCornTurret(game, A, s, dt) {
   if (s.cd < -0.05) s.cd = 0;
   const n = stat(game, 'building', BK, 'count');
   const dmg = stat(game, 'building', BK, 'dmg');
-  const base = Math.atan2(e.y - s.y, e.x - s.x);
+  const base = Math.atan2(e.y - (s.y - 3), e.x - s.x);
   const pop = hasFlag(game, 'building', BK, 'pop') ? 1 : 0;
   for (let i = 0; i < n; i++) {
     const ang = base + (n > 1 ? (i - (n - 1) / 2) * B.spread : 0);
     const p = spawnProjectile(game, 'kernel');
     p.dx = Math.cos(ang);
     p.dy = Math.sin(ang);
-    p.x = s.x + p.dx * 6;
-    p.y = s.y + p.dy * 6;
-    p.px = s.x;
-    p.py = s.y;
+    // 砲口から（砲身の軸は台座の少し上）
+    p.x = s.x + p.dx * 9;
+    p.y = s.y - 3 + p.dy * 9;
+    p.px = p.x;
+    p.py = p.y;
     p.vx = p.dx * B.speed;
     p.vy = p.dy * B.speed;
     p.rot = ang;
@@ -1458,7 +1470,8 @@ function updateCornTurret(game, A, s, dt) {
     p.fl = pop;
     p.life = range / B.speed;
   }
-  game.fx.burst(s.x + Math.cos(base) * 8, s.y - 4 + Math.sin(base) * 8, 2, { colors: ['#ffe45e', '#ffffff'], speed: 35, life: 0.15, size: 1 });
+  s.recoil = 1;
+  game.fx.burst(s.x + Math.cos(base) * 10, s.y - 3 + Math.sin(base) * 10, 3, { colors: ['#ffe45e', '#ffffff'], speed: 35, life: 0.15, size: 1 });
   game.sfx('corn');
 }
 
@@ -1477,8 +1490,7 @@ function updateChiliTree(game, A, s, dt) {
   }
   s.cd -= dt;
   if (s.cd > 0) return;
-  const D = C.BUILDINGS.chili_tree;
-  if (!game.enemyHash.nearest(s.x, s.y, D.range, aliveF)) {
+  if (!game.enemyHash.nearest(s.x, s.y, stat(game, 'building', BK, 'range'), aliveF)) {
     s.cd = 0.15 + (s.id % 5) * 0.01;
     return;
   }

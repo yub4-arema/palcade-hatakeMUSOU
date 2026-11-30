@@ -8,6 +8,7 @@
 //
 // 公開 API: createRenderer(canvas, sprites) → { resize, view, draw, camera, rebake }
 import * as C from './config.js';
+import { buildingRange } from './stats.js';
 
 const { TILE, MAP_W, MAP_H, FOREST, FIELD } = C;
 const MAP_PW = MAP_W * TILE;
@@ -25,7 +26,9 @@ const CAM_FOLLOW = 7; // カメラ追従の速さ（大きいほど速い）
 const CLOUD_TILE = 384;
 const CROP_ROWS = 4; // 畑のうね（作物の行）。行と行の間は土のまま
 const CROP_TYPES = ['crop_cabbage', 'crop_carrot', 'crop_pumpkin', 'crop_carrot'];
-const GEM_COLORS = { gem_s: '#7dff9b', gem_m: '#7cc8ff', gem_l: '#df9cff' };
+// トウモロコシ砲台の砲身の向き（sprites.js の CORN_DIRS と同じ順）
+const CORN_DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+const GEM_COLORS = { gem_s: '#7dff9b', gem_m: '#7cc8ff', gem_l: '#df9cff', gem_red: '#ff6a5a' };
 
 // ---- 小さな道具 ----
 function mulberry32(seed) {
@@ -604,6 +607,17 @@ export function createRenderer(canvas, sprites) {
     const name = structSprite(def, s.type);
     const cool = s.type === 'pumpkin_bomb' && s.data && s.data.cool > 0;
     const alpha = cool ? 0.35 : 1;
+    if (s.type === 'corn_turret') {
+      // 台座＋砲身（8方向。撃った瞬間は少し後ろへ下がる）
+      const evo = name === 'evo_corn_turret';
+      const foot = s.y + TILE / 2;
+      spr(c, evo ? 'evo_corn_base' : 'corn_base', 0, s.x, foot, false, alpha, flash, 1, 'foot', 0);
+      const dir = s.aimDir || 0;
+      const kick = s.recoil > 0 ? Math.round(s.recoil * 2.5) : 0;
+      const d = CORN_DIRS[dir];
+      spr(c, evo ? 'evo_corn_barrel' : 'corn_barrel', dir, s.x - d[0] * kick, foot - 11 - d[1] * kick, false, alpha, flash, 1, 'center', 0);
+      return;
+    }
     if (def.solid) spr(c, name, frame, s.x, s.y + TILE / 2, false, alpha, flash, 1, 'foot', 0);
     else spr(c, name, frame, s.x, s.y, false, alpha, flash, 1, 'center', 0);
     if (s.type === 'windmill') {
@@ -640,8 +654,8 @@ export function createRenderer(canvas, sprites) {
     const frame = d.moving ? (d.walkT | 0) & 1 : 0;
     const blink = d.hurtT > 0 && ((curNow * 18) | 0) % 2 === 1;
     spr(ctx, 'villager', frame, d.x, d.y, d.flip, blink ? 0.3 : 1, d.hurtT > 0 ? 0.4 : 0, 1, 'foot', 0);
-    // 運んでいる粒（頭の上）
-    if (d.carry > 0) spr(ctx, d.carry >= 10 ? 'gem_l' : d.carry >= 3 ? 'gem_m' : 'gem_s', 0, d.x, d.y - 17, false, 1, 0, 1, 'center', 0);
+    // 粒を吸い込んだ瞬間は白く光る
+    if (d.absorbT > 0) spr(ctx, 'villager', frame, d.x, d.y, d.flip, d.absorbT / 0.16 * 0.7, 1, 1, 'foot', 0);
     if (d.hp < d.maxHp) hpBar(d.x, d.y - 20, 10, d.hp / d.maxHp);
   }
 
@@ -1096,6 +1110,50 @@ export function createRenderer(canvas, sprites) {
     lastFill = '';
   }
 
+  // ---- 射程の輪 ----
+  const RANGE_COLORS = { attack: '#ffe45e', blast: '#ff8a3a', heal: '#7dff9b', boost: '#8fd8ff', gather: '#ffffff' };
+  function drawRangeRing(cx, cy, r, kind, now, strong) {
+    const col = RANGE_COLORS[kind] || '#ffffff';
+    // 中はうっすら塗る
+    ctx.globalAlpha = strong ? 0.14 : 0.1;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, 6.2832);
+    ctx.fill();
+    // 縁は点線（ゆっくり回る）。明るい草の上でも見えるよう、1 ドット下に濃い影をつける
+    const n = Math.max(24, Math.round((6.2832 * r) / 3));
+    const off = (now * 0.35) % (6.2832 / n);
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.globalAlpha = pass === 0 ? 0.35 : strong ? 1 : 0.8;
+      ctx.fillStyle = pass === 0 ? '#2b1a2f' : col;
+      for (let i = 0; i < n; i++) {
+        if (i % 4 === 3) continue;
+        const a = (i / n) * 6.2832 + off;
+        ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r) + (pass === 0 ? 1 : 0), 1, 1);
+      }
+    }
+    ctx.globalAlpha = 1;
+    lastFill = '';
+  }
+  function drawRangeHint(game, now) {
+    const aim = game.aim;
+    if (!game.grid || !aim) return;
+    // 置いてある物にカーソル（スマホはタップ）を合わせたとき：その物の射程
+    if (aim.on) {
+      const s = game.grid.structAt(Math.floor(aim.x / TILE), Math.floor(aim.y / TILE));
+      if (s) {
+        const rg = buildingRange(game, s.type);
+        if (rg && rg.r > 0) drawRangeRing(s.x, s.y, rg.r, rg.kind, now, true);
+        return;
+      }
+    }
+    // 置く前：選んでいる物を置くマスでの射程
+    const pt = game.placeTarget;
+    if (!pt || pt.none) return;
+    const rg = buildingRange(game, pt.type);
+    if (rg && rg.r > 0) drawRangeRing((pt.tx + 0.5) * TILE, (pt.ty + 0.5) * TILE, rg.r, rg.kind, now, false);
+  }
+
   // ---- 置く場所の枠とプレビュー ----
   function drawPlaceTarget(pt, now) {
     if (pt.none) return;
@@ -1303,6 +1361,19 @@ export function createRenderer(canvas, sprites) {
       }
       const ph = g.x * 0.37 + g.y * 0.21;
       const bob = lift > 0 || g.magnet ? 0 : Math.round(Math.sin(now * 4 + ph));
+      if (g.red) {
+        // まとめの赤い粒：脈打つ光の輪（値が増えた瞬間は白く強く光る）
+        const pulse = 0.5 + 0.5 * Math.sin(now * 5);
+        const fl = g.flashT > 0 ? g.flashT / 0.25 : 0;
+        ctx.globalAlpha = 0.22 + 0.18 * pulse + 0.4 * fl;
+        ctx.fillStyle = fl > 0.3 ? '#ffffff' : '#ff6a5a';
+        const rr = 9 + Math.round(pulse * 2 + fl * 3);
+        ctx.beginPath();
+        ctx.arc(Math.round(g.x), Math.round(gy + bob), rr, 0, 6.283);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        lastFill = '';
+      }
       const frame = g.magnet ? (((now * 16) | 0) & 1) : mod(now * 1.6 + ph, 1) < 0.22 ? 1 : 0;
       spr(ctx, g.sprite, frame, g.x, gy + bob, false, 1, 0, 1, 'center', 0);
     }
@@ -1385,6 +1456,9 @@ export function createRenderer(canvas, sprites) {
       ctx.fillRect(Math.round(q.x - sz / 2), Math.round(q.y - sz / 2), sz, sz);
     }
     ctx.globalAlpha = 1;
+
+    // ---- 射程（置く前のカーソル／置いてある物にカーソル） ----
+    if (!isTitle) drawRangeHint(game, now);
 
     // ---- 置く場所 ----
     if (game.placeTarget) drawPlaceTarget(game.placeTarget, now);

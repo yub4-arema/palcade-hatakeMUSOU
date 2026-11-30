@@ -25,6 +25,7 @@ export const FIELD_KIND = {
   hp: 'hp',
   healFarmer: 'heal', healField: 'heal',
   vhp: 'hp',
+  pickup: 'area',
   puddleDps: 'power', puddleR: 'area', orbitR: 'area', splashR: 'area',
 };
 export const BREAK_COST = 9; // 流れ場 B で設置物のマスを通る重さ（壊せば通れる）
@@ -57,6 +58,8 @@ export const GEMS = [
   { v: 1, sprite: 'gem_s', r: 3 },
 ];
 export const GEM_MAGNET_SPEED = 180;
+// 粒がこの数を超えたら、それ以降の経験値は1つの赤い粒（gem_red）にまとめてためる（ヴァンサバ式）
+export const GEM_LIMIT = 200;
 
 // レベルアップに必要な経験値（このレベルから次へ）
 export function xpToNext(level) {
@@ -79,12 +82,13 @@ export const ENEMIES = {
 };
 
 // 敵の体力・数
-// 難易度（ひとり用）。中が基準。pace は時間の進み方（敵の増え方・強くなり方の曲線を前後にずらす）
+// 難易度（ひとり用）。pace は時間の進み方（敵の増え方・強くなり方の曲線を前後にずらす）
+// 2026-11-30：全体を一段上げた（かんたん＝以前のふつう、ふつう＝以前のむずかしい、むずかしいはさらに上）
 export const DIFFICULTIES = ['easy', 'normal', 'hard'];
 export const DIFFICULTY = {
-  easy: { pace: 0.85, hp: 0.75, rate: 0.7, wave: 0.7, boss: 0.8 },
-  normal: { pace: 1, hp: 1, rate: 1, wave: 1, boss: 1 },
-  hard: { pace: 1.2, hp: 1.35, rate: 1.4, wave: 1.35, boss: 1.3 },
+  easy: { pace: 1, hp: 1, rate: 1, wave: 1, boss: 1 },
+  normal: { pace: 1.2, hp: 1.35, rate: 1.4, wave: 1.35, boss: 1.3 },
+  hard: { pace: 1.4, hp: 1.75, rate: 1.9, wave: 1.75, boss: 1.65 },
 };
 export function hpMul(t, D = DIFFICULTY.normal) {
   const u = t * D.pace;
@@ -161,7 +165,7 @@ export const BUILDINGS = {
   chili_tree: { sprite: 'chili_tree', evoSprite: 'evo_chili_tree', cost: 22, solid: true, hp: [60, 72, 86, 100, 120], dmg: [25, 33, 42, 53, 66], r: [24, 27, 30, 33, 37], cd: [3.0, 2.8, 2.6, 2.3, 2.0], count: [1, 1, 1, 2, 2], range: 140, fuse: 0.8,
     evo: { mul: { r: 1.4 }, add: { count: 2 }, flag: 'firefloor' } },
   // ---- 村民（経験値の粒を集めて家へ持ち帰る） ----
-  villager_house: { sprite: 'villager_house', cost: 14, solid: true, hp: [50, 60, 72, 86, 100], speed: [38, 44, 50, 56, 64], carry: [6, 9, 13, 18, 24], range: [80, 95, 110, 125, 140], vhp: [30, 40, 52, 66, 82], respawn: [20, 17, 14, 11, 8] },
+  villager_house: { sprite: 'villager_house', cost: 14, solid: true, hp: [50, 60, 72, 86, 100], speed: [38, 44, 50, 56, 64], pickup: [40, 42, 45, 48, 52], range: [160, 190, 220, 250, 280], vhp: [30, 40, 52, 66, 82], respawn: [20, 17, 14, 11, 8] },
   windmill: { sprite: 'windmill', evoSprite: 'evo_windmill', cost: 20, solid: true, hp: [60, 72, 86, 100, 120], boost: [0.20, 0.27, 0.35, 0.44, 0.55], range: [40, 46, 52, 58, 66],
     evo: { mul: { boost: 1.6, range: 1.5 }, flag: 'gust' } },
 };
@@ -190,6 +194,8 @@ export const CHOICES = 3;
 // ---- 手ざわり ----
 export const FEEL = {
   hitstopKill: 0.03,
+  hitstopGap: 0.35, // 撃破の一瞬止めは、この秒数に1回まで
+  hitstopHeat: 3, // 直近（約0.4秒）でこれ以上倒していたら一瞬止めをしない
   shakeHurt: 3,
   shakeBoom: 4,
   shakeStructBreak: 2,

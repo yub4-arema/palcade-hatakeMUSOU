@@ -1,7 +1,7 @@
-// ハタケ無双 / Farm Fortress — 村民（村民の家に住んで、経験値の粒を集めて家へ持ち帰る）
-// ・家（villager_house）1軒に村民が1人。家の近く（range）の粒だけを集める。
-// ・持てる量（carry）まで拾うか、粒がなくなったら家へ戻って経験値に変える（農家が拾うのと同じ gainXp）。
-// ・敵に触れられると HP が減り、倒されると運んでいた粒をその場に落として、一定時間で家から復活する。
+// ハタケ無双 / Farm Fortress — 村民（村民の家に住んで、家の近くの経験値の粒を集める）
+// ・家（villager_house）1軒に村民が1人。家のまわり（range）の粒へ向かって歩き続ける。
+// ・農家と同じように、近く（pickup）の粒を吸い寄せて、その場で経験値にする（家へ持ち帰らない）。
+// ・敵に触れられると HP が減り、倒されると一定時間で家から復活する。
 import * as C from './config.js';
 import { stat } from './stats.js';
 
@@ -24,24 +24,25 @@ export function initVillager(game, s) {
     y: s.y + TILE * 0.9,
     hp: stat(game, 'building', BK, 'vhp'),
     maxHp: stat(game, 'building', BK, 'vhp'),
-    carry: 0,
-    state: 'idle', // idle / seek / home
+    state: 'idle', // idle / seek
     tgt: null,
     wait: 0.6,
     scanT: 0,
+    pullT: 0,
     stuckT: 0,
     hurtT: 0,
     respawn: 0,
     flip: false,
     walkT: 0,
     moving: false,
+    absorbT: 0,
+    xpFloater: null,
   };
 }
 
-// 家がなくなった（壊れた・撤去した）：運んでいた粒を落とす
+// 家がなくなった（壊れた・撤去した）：村民も消える（吸い寄せ中の粒はその場に止まる）
 export function onHouseRemoved(game, s) {
   const d = s.data;
-  if (d && d.alive && d.carry > 0) game.dropGemsAt(d.x, d.y, d.carry);
   if (d) d.alive = false;
 }
 
@@ -52,7 +53,7 @@ function findGem(game, s, d, range) {
   let bd = Infinity;
   for (let i = 0; i < list.length; i++) {
     const q = list[i];
-    if (q.magnet) continue; // 農家が吸い寄せている粒は取らない
+    if (q.magnet) continue; // 吸い寄せられている粒は目当てにしない
     const hx = q.x - s.x;
     const hy = q.y - s.y;
     if (hx * hx + hy * hy > r2) continue;
@@ -65,6 +66,24 @@ function findGem(game, s, d, range) {
     }
   }
   return best;
+}
+
+// 近くの粒を吸い寄せ始める（吸い寄せと経験値にするのは game.js の updateGems。農家と同じ動き）
+function pullGems(game, d, pr) {
+  const list = game.gems;
+  const pr2 = pr * pr;
+  for (let i = 0; i < list.length; i++) {
+    const q = list[i];
+    if (q.magnet || q.t < q.delay) continue;
+    const dx = d.x - q.x;
+    const dy = d.y - 4 - q.y;
+    if (dx * dx + dy * dy > pr2) continue;
+    q.magnet = true;
+    q.magT = 0;
+    q.vx = 0;
+    q.vy = 0;
+    q.mag = d;
+  }
 }
 
 function step(game, d, tx, ty, speed, dt) {
@@ -100,7 +119,6 @@ export function updateVillager(game, A, s, dt) {
       d.y = s.y + TILE * 0.9;
       d.maxHp = stat(game, 'building', BK, 'vhp');
       d.hp = d.maxHp;
-      d.carry = 0;
       d.state = 'idle';
       d.wait = 0.5;
       d.tgt = null;
@@ -110,6 +128,7 @@ export function updateVillager(game, A, s, dt) {
   }
   d.moving = false;
   if (d.hurtT > 0) d.hurtT -= dt;
+  if (d.absorbT > 0) d.absorbT -= dt;
 
   // 敵に触れられるとダメージ
   d.scanT -= dt;
@@ -122,10 +141,9 @@ export function updateVillager(game, A, s, dt) {
       d.hp -= _dmgSum;
       d.hurtT = 0.2;
       if (d.hp <= 0) {
-        // やられた：運んでいた粒を落として、しばらくして家から復活
-        if (d.carry > 0) game.dropGemsAt(d.x, d.y, d.carry);
-        d.carry = 0;
+        // やられた：しばらくして家から復活
         d.alive = false;
+        d.tgt = null;
         d.respawn = stat(game, 'building', BK, 'respawn');
         game.fx.burst(d.x, d.y - 4, 8, { colors: ['#ffffff', '#ffd0a0', '#e08a2e'], speed: 60, life: 0.4, size: 1 });
         game.sfx('enemy_die');
@@ -135,8 +153,15 @@ export function updateVillager(game, A, s, dt) {
   }
 
   const speed = stat(game, 'building', BK, 'speed');
-  const carryMax = stat(game, 'building', BK, 'carry');
   const range = stat(game, 'building', BK, 'range');
+  const pickup = stat(game, 'building', BK, 'pickup');
+
+  // 近くの粒を吸い寄せる（0.1 秒ごと）
+  d.pullT -= dt;
+  if (d.pullT <= 0) {
+    d.pullT = 0.1;
+    pullGems(game, d, pickup);
+  }
 
   if (d.state === 'idle') {
     d.wait -= dt;
@@ -145,62 +170,31 @@ export function updateVillager(game, A, s, dt) {
       if (d.tgt) {
         d.state = 'seek';
         d.stuckT = 0;
-      } else if (d.carry > 0) d.state = 'home';
-      else d.wait = 0.35;
+      } else d.wait = 0.35;
     }
+    // 粒がないときは家の前へ戻って待つ
+    const hx = s.x;
+    const hy = s.y + TILE * 0.9;
+    if (Math.hypot(hx - d.x, hy - d.y) > 3) step(game, d, hx, hy, speed * 0.7, dt);
     return;
   }
 
-  if (d.state === 'seek') {
-    const q = d.tgt;
-    // 目当ての粒がなくなった（農家が拾った・吸い寄せられた）
-    if (!q || q.magnet || game.gems.indexOf(q) < 0) {
-      d.tgt = findGem(game, s, d, range);
-      if (!d.tgt) d.state = d.carry > 0 ? 'home' : 'idle';
-      return;
-    }
-    const dist = step(game, d, q.x, q.y, speed, dt);
-    if (dist < 6) {
-      const i = game.gems.indexOf(q);
-      if (i >= 0) {
-        game.gems[i] = game.gems[game.gems.length - 1];
-        game.gems.pop();
-        d.carry += q.v;
-        game.fx.burst(d.x, d.y - 6, 2, { colors: ['#ffffff', '#7dff9b'], speed: 30, life: 0.2, size: 1 });
-      }
-      d.tgt = null;
-      if (d.carry >= carryMax) d.state = 'home';
-      else {
-        d.tgt = findGem(game, s, d, range);
-        if (!d.tgt) d.state = 'home';
-      }
-    } else if (d.stuckT > 1.2) {
-      d.tgt = null;
-      d.state = 'home';
+  // seek：家の近くのいちばん近い粒へ向かう（吸い寄せの範囲に入れば勝手に寄ってくる）
+  const q = d.tgt;
+  if (!q || q.magnet || game.gems.indexOf(q) < 0) {
+    d.tgt = findGem(game, s, d, range);
+    if (!d.tgt) {
+      d.state = 'idle';
+      d.wait = 0.2;
     }
     return;
   }
-
-  // home：家へ戻って経験値に変える
-  const hx = s.x;
-  const hy = s.y + TILE * 0.9;
-  const dist = step(game, d, hx, hy, speed, dt);
-  if (dist < 8 || d.stuckT > 1.5) {
-    if (dist >= 8) {
-      // 引っかかったまま動けない：家のそばへ戻す
-      d.x = hx;
-      d.y = hy;
-    }
-    if (d.carry > 0) {
-      const n = d.carry;
-      d.carry = 0;
-      if (game.addXp(n)) game.events.push({ type: 'levelup' });
-      game.fx.text(s.x, s.y - 18, '+' + n + ' XP', '#7dff9b');
-      game.fx.burst(s.x, s.y - 6, 5, { colors: ['#7dff9b', '#ffffff'], speed: 45, life: 0.3, size: 1 });
-      game.sfx('gem', { pitch: 6 });
-    }
+  step(game, d, q.x, q.y, speed, dt);
+  if (d.stuckT > 1.2) {
+    // 壁に引っかかった：あきらめて家の前へ
+    d.tgt = null;
     d.state = 'idle';
-    d.wait = 0.3;
+    d.wait = 0.8;
     d.stuckT = 0;
   }
 }

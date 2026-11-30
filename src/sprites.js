@@ -265,6 +265,89 @@ function paintGem(p, f, base, light, dark) {
   }
 }
 
+// ---- トウモロコシ砲台（コード描画。台座＋8方向の砲身） ----
+// 方向の番号：0=右 1=右下 2=下 3=左下 4=左 5=左上 6=上 7=右上（画面の y は下向き）
+const CORN_DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+const CORN_PAL = {
+  normal: { body: 0xffcf3a, light: 0xfff29a, dark: 0xe09a1c, kern: 0xfff6c2, kernD: 0xc9861a, husk: 0x44c24c, huskL: 0x86e872, huskD: 0x24913a, muz: 0xaab4c8, muzL: 0xe6edf7, muzD: 0x6b7690 },
+  evo: { body: 0xe8453c, light: 0xff8a7a, dark: 0xa8282f, kern: 0xffffff, kernD: 0xffd9cf, husk: 0xffd23f, huskL: 0xfff29a, huskD: 0xcf8f10, muz: 0xffc83a, muzL: 0xfff29a, muzD: 0xb87a10 },
+};
+/** 砲身を (px,py) を軸に dir の向きで描く。len は前への長さ */
+function paintCornBarrel(p, px, py, dir, evo, len = 8.5) {
+  const P = evo ? CORN_PAL.evo : CORN_PAL.normal;
+  const d = CORN_DIRS[dir];
+  const dl = Math.hypot(d[0], d[1]);
+  const ux = d[0] / dl;
+  const uy = d[1] / dl;
+  // 光の当たる側（上・左上）を +v にする
+  let nx = -uy;
+  let ny = ux;
+  if (ny > 0.01 || (Math.abs(ny) <= 0.01 && nx > 0)) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const bodyEnd = len - 2.5;
+  for (let y = 0; y < p.h; y++) {
+    for (let x = 0; x < p.w; x++) {
+      const rx = x + 0.5 - px;
+      const ry = y + 0.5 - py;
+      const u = rx * ux + ry * uy;
+      const v = rx * nx + ry * ny;
+      const av = Math.abs(v);
+      let c = -1;
+      if (u >= bodyEnd && u <= len && av <= 3.6) {
+        // 砲口の金属の輪と穴
+        if (u >= len - 1.2 && av <= 1.6) c = OL;
+        else c = v > 1.4 ? P.muzL : v < -1.4 ? P.muzD : P.muz;
+      } else if (u >= -2.5 && u < bodyEnd && av <= 3.1 - Math.max(0, -1.5 - u) * 0.4) {
+        // 実（粒の並び）
+        const iu = Math.floor(u + 20);
+        const iv = Math.floor(v + 20.5);
+        const kernel = (iu + (iv >> 1)) % 2 === 0 && iv % 2 === 0;
+        if (v > 1.3) c = kernel ? P.kern : P.light;
+        else if (v < -1.3) c = kernel ? P.body : P.dark;
+        else c = kernel ? P.kern : P.body;
+        if (!kernel && av <= 1.3 && (iu + iv) % 3 === 0) c = P.kernD;
+      } else if (u >= -7 && u < -1.5) {
+        // 後ろの皮（葉）：先が広がる
+        const w = 2.2 + (-1.5 - u) * 0.55;
+        if (av <= w && !(av > 1.2 && av < 2.1 && u < -5)) c = v > 0.8 ? P.huskL : v < -0.8 ? P.huskD : P.husk;
+      }
+      if (c >= 0) p.px(x, y, c);
+    }
+  }
+}
+/** 台座（木の回転台＋鉄の帯）。高さ 10 */
+function paintCornBase(p, oy, evo) {
+  const band = evo ? 0xffc83a : STEEL_D;
+  const bandL = evo ? 0xfff29a : STEEL;
+  // 側面
+  p.rect(2, oy + 4, 12, 5, WOOD);
+  for (let x = 3; x < 14; x += 3) p.vl(x, oy + 4, 5, WOOD_D);
+  p.hl(2, oy + 6, 12, band);
+  p.hl(3, oy + 6, 3, bandL);
+  p.hl(2, oy + 8, 12, WOOD_D);
+  // 上の面（楕円）
+  p.ell(7.5, oy + 3.5, 6.5, 2.8, WOOD_L);
+  p.ell(7.5, oy + 3.5, 4, 1.6, WOOD);
+  p.rect(6, oy + 2, 4, 3, 0x5b3a1a);
+  p.rect(7, oy + 2, 2, 1, WOOD_D);
+  if (evo) {
+    p.px(2, oy + 3, 0xffc83a);
+    p.px(13, oy + 3, 0xffc83a);
+  }
+  p.outline(OL);
+}
+function paintCornTurret(p, evo) {
+  const base = new Pix(16, 10);
+  paintCornBase(base, 0, evo);
+  p.blit(base, 0, 10);
+  const b = new Pix(16, 20);
+  paintCornBarrel(b, 7.5, 9.5, 0, evo, 8);
+  b.outline(OL);
+  p.blit(b, 0, 0);
+}
+
 const PAINT = {
   // ---- 農家 ----
   player(p, f) {
@@ -968,6 +1051,32 @@ const PAINT = {
   gem_l(p, f) {
     paintGem(p, f, 0xb04fff, 0xe6b8ff, 0x6e22b8);
   },
+  // 粒が多すぎるときに経験値をまとめてためる赤い大きい粒（コード描画）
+  gem_red(p, f) {
+    paintGem(p, f, 0xff3b3b, 0xffb0a0, 0xb01830);
+  },
+
+  // ---- トウモロコシ砲台（コード描画）。コマ = 方向（CORN_DIRS） ----
+  corn_base(p) {
+    paintCornBase(p, 0, false);
+  },
+  evo_corn_base(p) {
+    paintCornBase(p, 0, true);
+  },
+  corn_barrel(p, f) {
+    paintCornBarrel(p, 10, 10, f, false);
+    p.outline(OL);
+  },
+  evo_corn_barrel(p, f) {
+    paintCornBarrel(p, 10, 10, f, true);
+    p.outline(OL);
+  },
+  corn_turret(p) {
+    paintCornTurret(p, false);
+  },
+  evo_corn_turret(p) {
+    paintCornTurret(p, true);
+  },
 
   // ---- 作物（コマ0＝元気、コマ1＝荒らされた） ----
   crop_cabbage(p, f) {
@@ -1250,6 +1359,13 @@ export const SPRITE_DEFS = {
   gem_s: { w: 6, h: 6, frames: 2 },
   gem_m: { w: 8, h: 8, frames: 2 },
   gem_l: { w: 10, h: 10, frames: 2 },
+  gem_red: { w: 14, h: 14, frames: 2 },
+  corn_base: { w: 16, h: 10, frames: 1 },
+  evo_corn_base: { w: 16, h: 10, frames: 1 },
+  corn_barrel: { w: 20, h: 20, frames: 8 },
+  evo_corn_barrel: { w: 20, h: 20, frames: 8 },
+  corn_turret: { w: 16, h: 20, frames: 1 },
+  evo_corn_turret: { w: 16, h: 20, frames: 1 },
   grass_tile: { w: 16, h: 16, frames: 1 },
   soil_tile: { w: 16, h: 16, frames: 1 },
   crop_cabbage: { w: 16, h: 16, frames: 2 },
@@ -1930,13 +2046,16 @@ export function createSprites() {
 
   // 絵（スプライト）から作るアイコン：新しい武器・設置物と進化。絵がまだ読めていなければ null
   const ICON_SPRITE = { thunder: 'watering_can', seedgun: 'seed' };
+  // コードで描いた絵をそのままアイコンにするもの
+  const CODE_ICON = new Set(['corn_turret', 'evo_corn_turret']);
+  const usable = (name, sh) => sh && (sh.replaced || CODE_ICON.has(name));
   function spriteIcon(key) {
     const evo = key.startsWith('evo:');
     const k = evo ? key.slice(4) : key;
     const base = ICON_SPRITE[k] || k;
     let sh = evo ? sheets.get('evo_' + k) : null;
-    if (!sh || !sh.replaced) sh = sheets.get(base);
-    if (!sh || !sh.replaced) return null;
+    if (!usable(evo ? 'evo_' + k : '', sh)) sh = sheets.get(base);
+    if (!usable(base, sh)) return null;
     const { w, h } = sh.info;
     const c = makeCanvas(ICON_SIZE, ICON_SIZE);
     const x = c.getContext('2d');

@@ -98,3 +98,22 @@ export function hasFlag(game, group, key, flag) {
   const lv = group === 'weapon' ? game.weapons[key] : game.buildingLv[key];
   return lv >= EVO_LEVEL && !!def.evo && def.evo.flag === flag;
 }
+
+// 設置物の射程（効く範囲）。射程の表示用。無いものは 0
+// kind：attack（攻撃）/ heal（井戸）/ boost（風車）/ gather（村民の家）/ blast（カボチャ爆弾の爆発）
+const RANGE_FIELD = {
+  scarecrow: ['range', 'attack'],
+  corn_turret: ['range', 'attack'],
+  chili_tree: ['range', 'attack'],
+  beehive: ['range', 'attack'],
+  sprinkler: ['r', 'attack'],
+  pumpkin_bomb: ['r', 'blast'],
+  well: ['range', 'heal'],
+  windmill: ['range', 'boost'],
+  villager_house: ['range', 'gather'],
+};
+export function buildingRange(game, type) {
+  const f = RANGE_FIELD[type];
+  if (!f) return null;
+  return { r: stat(game, 'building', type, f[0]), kind: f[1] };
+}

@@ -147,10 +147,6 @@
     "src": "decor_bush.png",
     "frames": 1
   },
-  "corn_turret": {
-    "src": "corn_turret.png",
-    "frames": 1
-  },
   "chili_tree": {
     "src": "chili_tree.png",
     "frames": 1
@@ -226,10 +222,6 @@
   "evo_pumpkin_bomb": {
     "src": "evo_pumpkin_bomb.png",
     "frames": 2
-  },
-  "evo_corn_turret": {
-    "src": "evo_corn_turret.png",
-    "frames": 1
   },
   "evo_chili_tree": {
     "src": "evo_chili_tree.png",

@@ -62,6 +62,7 @@ export function createGame({ debug = false, seed = 12345, difficulty = 'normal' 
     enemyHash: new SpatialHash(24, C.MAP_W * TILE, C.MAP_H * TILE),
     projectiles: [],
     gems: [],
+    redGem: null, // まとめ用の赤い粒（GEM_LIMIT を超えたとき）
     particles: [],
     particlePool: [],
     floaters: [],
@@ -87,6 +88,8 @@ export function createGame({ debug = false, seed = 12345, difficulty = 'normal' 
     stats: { kills: 0, built: 0, removed: 0, picked: 0, maxEnemies: 0 },
     cam: { shake: 0 },
     hitstop: 0,
+    hitstopCool: 0, // 撃破の一瞬止めの間隔
+    killHeat: 0, // 最近たくさん倒しているか（多いときは一瞬止めをしない）
     events: [],
     spawn: { acc: 0, angle: rand() * 6.283, started: false, wave: 0, boss: 0, announced: {} },
     gemCombo: 0,
@@ -387,6 +390,12 @@ export function createStructure(game, type, tx, ty) {
     flash: false,
     data: {},
   };
+  if (type === 'corn_turret') {
+    // 最初は畑の外向き（8方向）
+    const a = Math.atan2(s.y - C.FIELD_CY, s.x - C.FIELD_CX);
+    s.aimDir = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+    s.recoil = 0;
+  }
   game.structures.push(s);
   game.grid.place(s);
   initStructure(game, s);
@@ -523,6 +532,8 @@ export function updateGame(game, dt, move) {
   if (game.over) return;
   game.frame++;
   game.cam.shake *= Math.exp(-9 * dt);
+  if (game.hitstopCool > 0) game.hitstopCool -= dt;
+  game.killHeat *= Math.exp(-2.5 * dt);
   if (game.cam.shake < 0.15) game.cam.shake = 0;
   if (game.hitstop > 0) {
     game.hitstop -= dt;
@@ -634,53 +645,65 @@ function checkEnclosed(game) {
 }
 
 function gemColor(sprite) {
+  if (sprite === 'gem_red') return '#ff6a5a';
   if (sprite === 'gem_l') return '#df9cff';
   if (sprite === 'gem_m') return '#7cc8ff';
   return '#7dff9b';
 }
 
+function newGem(game, x, y, v, sprite) {
+  const a = game.rand() * 6.283;
+  const sp = 28 + game.rand() * 34;
+  const q = {
+    x,
+    y,
+    px: x,
+    py: y,
+    vx: Math.cos(a) * sp,
+    vy: Math.sin(a) * sp,
+    z: 2,
+    vz: 55 + game.rand() * 35,
+    v,
+    sprite,
+    t: 0,
+    delay: 0.2,
+    magnet: false,
+    magT: 0,
+  };
+  game.gems.push(q);
+  return q;
+}
+
+// 粒が多すぎるとき（C.GEM_LIMIT 個以上）は、新しい経験値をすべて1つの赤い粒にためる（ヴァンサバ式）。
+// 赤い粒は最初にできた場所にとどまり、拾われる（吸い寄せが始まる）までどんどん大きな値になる。
+function addToRedGem(game, x, y, v) {
+  const r = game.redGem;
+  if (r && !r.magnet && game.gems.indexOf(r) >= 0) {
+    r.v += v;
+    r.flashT = 0.25;
+    return;
+  }
+  const q = newGem(game, x, y, v, 'gem_red');
+  q.red = true;
+  q.flashT = 0.25;
+  game.redGem = q;
+}
+
 function dropGems(game, x, y, xp) {
+  if (xp <= 0) return;
+  if (game.gems.length >= C.GEM_LIMIT) {
+    addToRedGem(game, x, y, xp);
+    return;
+  }
   let rest = xp;
   for (const gdef of C.GEMS) {
-    while (rest >= gdef.v && game.gems.length < 600) {
+    while (rest >= gdef.v) {
+      if (game.gems.length >= C.GEM_LIMIT) {
+        addToRedGem(game, x, y, rest);
+        return;
+      }
       rest -= gdef.v;
-      const a = game.rand() * 6.283;
-      const sp = 28 + game.rand() * 34;
-      game.gems.push({
-        x,
-        y,
-        px: x,
-        py: y,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp,
-        z: 2,
-        vz: 55 + game.rand() * 35,
-        v: gdef.v,
-        sprite: gdef.sprite,
-        t: 0,
-        delay: 0.2,
-        magnet: false,
-        magT: 0,
-      });
-    }
-  }
-  // 粒が上限で出せなかった分は、いちばん近い粒にまとめる（経験値を捨てない）
-  if (rest > 0 && game.gems.length > 0) {
-    let best = game.gems[0];
-    let bd = Infinity;
-    for (const q of game.gems) {
-      const d = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y);
-      if (d < bd) {
-        bd = d;
-        best = q;
-      }
-    }
-    best.v += rest;
-    for (const gdef of C.GEMS) {
-      if (best.v >= gdef.v) {
-        best.sprite = gdef.sprite;
-        break;
-      }
+      newGem(game, x, y, gdef.v, gdef.sprite);
     }
   }
 }
@@ -700,7 +723,12 @@ function cleanupEnemies(game) {
       game.sfx('enemy_die_big');
     } else {
       game.fx.burst(e.x, e.y - 3, 5, { colors: ['#ffffff', '#ffe9a8', '#ffb347'], speed: 55, life: 0.3, size: 1 });
-      game.fx.hitstop(C.FEEL.hitstopKill);
+      // 一瞬止め：まばらに倒したときだけ。大量に倒しているときは止めない（ガクガクするため）
+      game.killHeat += 1;
+      if (game.killHeat < C.FEEL.hitstopHeat && game.hitstopCool <= 0) {
+        game.fx.hitstop(C.FEEL.hitstopKill);
+        game.hitstopCool = C.FEEL.hitstopGap;
+      }
       game.sfx(e.def.xp >= 3 ? 'enemy_die_big' : 'enemy_die');
     }
     if (e.def.split) {
@@ -718,6 +746,24 @@ function cleanupEnemies(game) {
   }
 }
 
+// 「+N XP」の表示。owner（game＝農家 / 村民）ごとに、続けて拾った分をまとめる
+function xpPopup(game, owner, x, y, v, col) {
+  const xf = owner.xpFloater;
+  if (xf && xf.t < 0.45 && game.floaters.includes(xf)) {
+    xf.xpAmt += v;
+    xf.text = '+' + xf.xpAmt + ' XP';
+    xf.color = col;
+    xf.x = x;
+    xf.y = y;
+    xf.t = 0;
+    return;
+  }
+  if (game.floaters.length >= C.FEEL.maxFloaters + 4) game.floaters.shift();
+  const nxf = { x, y, text: '+' + v + ' XP', color: col, t: 0, life: 0.75, xpAmt: v, owner };
+  game.floaters.push(nxf);
+  owner.xpFloater = nxf;
+}
+
 function updateGems(game, dt) {
   const f = game.farmer;
   const list = game.gems;
@@ -733,6 +779,7 @@ function updateGems(game, dt) {
   for (let i = list.length - 1; i >= 0; i--) {
     const q = list[i];
     q.t += dt;
+    if (q.flashT > 0) q.flashT -= dt;
     q.px = q.x;
     q.py = q.y;
     if (!q.magnet) {
@@ -768,9 +815,19 @@ function updateGems(game, dt) {
       }
     }
     if (q.magnet) {
+      // 吸い寄せ先：農家、または村民（q.mag）。村民が倒れた・家が消えたら、その場に止まる
+      const m = q.mag;
+      if (m && !m.alive) {
+        q.magnet = false;
+        q.mag = null;
+        q.magT = 0;
+        continue;
+      }
+      const tx = m ? m.x : f.x;
+      const ty = (m ? m.y : f.y) - 4;
       q.magT += dt;
-      const dx = f.x - q.x;
-      const dy = f.y - 4 - q.y;
+      const dx = tx - q.x;
+      const dy = ty - q.y;
       const d2 = dx * dx + dy * dy;
       const d = Math.sqrt(d2) || 1;
       if (q.magT < 0.07) {
@@ -785,30 +842,26 @@ function updateGems(game, dt) {
         q.z += (4 - q.z) * Math.min(1, 10 * dt);
         if (d < 7) {
           if (gainXp(game, q.v)) leveled = true;
-          game.gemCombo = Math.min(game.gemCombo + 1, 12);
-          game.gemComboT = 0.5;
-          game.sfx('gem', { pitch: game.gemCombo });
           const col = gemColor(q.sprite);
-          f.absorbT = 0.16;
-          game.fx.burst(f.x, f.y - 6, 4, { colors: [col, '#ffffff'], speed: 48, life: 0.28, size: 1 });
-          if (game.gemFxCd <= 0) {
-            game.gemFxCd = 0.09;
-            game.fx.effect('absorb', f.x, f.y - 6, 13, 0.24, { color: col, rot: game.rand() * 1.57 });
-          }
-          const xf = game.xpFloater;
-          if (xf && xf.t < 0.45 && game.floaters.includes(xf)) {
-            xf.xpAmt += q.v;
-            xf.text = '+' + xf.xpAmt + ' XP';
-            xf.color = col;
-            xf.x = f.x;
-            xf.y = f.y - 16;
-            xf.t = 0;
+          if (m) {
+            // 村民が拾った
+            m.absorbT = 0.16;
+            game.fx.burst(m.x, m.y - 6, 3, { colors: [col, '#ffffff'], speed: 40, life: 0.25, size: 1 });
+            game.sfx('gem', { pitch: 4 });
+            xpPopup(game, m, m.x, m.y - 14, q.v, col);
           } else {
-            if (game.floaters.length >= C.FEEL.maxFloaters + 4) game.floaters.shift();
-            const nxf = { x: f.x, y: f.y - 16, text: '+' + q.v + ' XP', color: col, t: 0, life: 0.75, xpAmt: q.v };
-            game.floaters.push(nxf);
-            game.xpFloater = nxf;
+            game.gemCombo = Math.min(game.gemCombo + 1, 12);
+            game.gemComboT = 0.5;
+            game.sfx('gem', { pitch: game.gemCombo });
+            f.absorbT = 0.16;
+            game.fx.burst(f.x, f.y - 6, 4, { colors: [col, '#ffffff'], speed: 48, life: 0.28, size: 1 });
+            if (game.gemFxCd <= 0) {
+              game.gemFxCd = 0.09;
+              game.fx.effect('absorb', f.x, f.y - 6, 13, 0.24, { color: col, rot: game.rand() * 1.57 });
+            }
+            xpPopup(game, game, f.x, f.y - 16, q.v, col);
           }
+          if (q === game.redGem) game.redGem = null;
           list[i] = list[list.length - 1];
           list.pop();
         }
@@ -851,7 +904,7 @@ function updateParticles(game, dt) {
     fl.t += dt;
     fl.y -= 18 * dt;
     if (fl.t >= fl.life) {
-      if (fl === game.xpFloater) game.xpFloater = null;
+      if (fl.owner && fl.owner.xpFloater === fl) fl.owner.xpFloater = null;
       fs[i] = fs[fs.length - 1];
       fs.pop();
     }
